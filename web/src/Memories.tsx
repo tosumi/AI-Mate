@@ -7,29 +7,31 @@ import { useRefreshOnOpen } from "./useRefreshOnOpen";
 
 const TIERS: Record<string, string> = { short: "今日", medium: "最近", long: "長く覚えている" };
 
-export function Memories({ api, active = true }: { api: Api; active?: boolean }) {
+// 選んでいるキャラクタは、会話の画面と共有する(App が持つ。2026-12-01 のユーザーの指示)
+type Props = { api: Api; active?: boolean; characterId: string; onCharacterChange: (id: string) => void };
+
+export function Memories({ api, active = true, characterId: selected, onCharacterChange }: Props) {
   const [characters, setCharacters] = useState<Character[]>([]);
-  const [characterId, setCharacterId] = useState("");
-  const [memories, setMemories] = useState<Memory[] | null>(null);
-  const [topics, setTopics] = useState<Topic[]>([]);
+  // 読み込んだ記憶とトピック(キャラクタごと。画面の中だけに持ち、ブラウザの保存領域には置かない)。
+  // 読み込みの順番が前後しても、ほかのキャラクタの記憶を表示しない
+  const [loaded, setLoaded] = useState<Record<string, { memories: Memory[]; topics: Topic[] }>>({});
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    api.characters().then(
-      (list) => {
-        setCharacters(list);
-        if (list.length > 0) setCharacterId(list[0].character_id);
-      },
-      (e: Error) => setMessage(e.message),
-    );
+    api.characters().then(setCharacters, (e: Error) => setMessage(e.message));
   }, [api]);
+
+  // 会話の画面でまだ選んでいない(読み込み中など)ときは、一覧の最初のキャラクタを表示する
+  const characterId = characters.some((c) => c.character_id === selected) ? selected : (characters[0]?.character_id ?? "");
+  // 前のキャラクタの記憶を出したままにしない(初めて開くキャラクタは、読み終えるまで「読み込んでいます…」)
+  const memories = loaded[characterId]?.memories ?? null;
+  const topics = loaded[characterId]?.topics ?? [];
 
   const load = useCallback(async () => {
     if (!characterId) return;
     try {
       const [list, topicList] = await Promise.all([api.memories(characterId), api.topics(characterId)]);
-      setMemories(list);
-      setTopics(topicList.topics);
+      setLoaded((all) => ({ ...all, [characterId]: { memories: list, topics: topicList.topics } }));
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -62,12 +64,7 @@ export function Memories({ api, active = true }: { api: Api; active?: boolean })
           キャラクタ{" "}
           <select
             value={characterId}
-            onChange={(e) => {
-              // 前のキャラクタの記憶を出したままにしない(読み終えるまで「読み込んでいます…」)
-              setMemories(null);
-              setTopics([]);
-              setCharacterId(e.target.value);
-            }}
+            onChange={(e) => onCharacterChange(e.target.value)}
           >
             {characters.map((c) => (
               <option key={c.character_id} value={c.character_id}>

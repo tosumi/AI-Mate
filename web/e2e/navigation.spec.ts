@@ -27,6 +27,26 @@ test("ページやキャラクタを切り替えても、会話が残る", async
   await expect(chat.getByText("「こんにちは」の返事")).toBeVisible();
 });
 
+test("会話と記憶で、同じキャラクタを開く(どちらで切り替えても、もう一方も同じキャラクタになる)", async ({ page }) => {
+  // 2026-12-01 のユーザーの指示
+  const recorded = await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "メールでサインイン" }).click();
+  const chat = page.getByRole("region", { name: "会話" });
+  const memories = page.getByRole("region", { name: "記憶" });
+
+  // 会話で切り替える → 記憶も同じキャラクタ
+  await chat.getByLabel("キャラクタ").selectOption("sample_kamoku");
+  await page.getByRole("button", { name: "記憶" }).click();
+  await expect(memories.getByLabel("キャラクタ")).toHaveValue("sample_kamoku");
+  await expect.poll(() => recorded.calls.some((c) => c.startsWith("GET /v1/memory") && c.includes("character_id=sample_kamoku"))).toBe(true);
+
+  // 記憶で切り替える → 会話も同じキャラクタ
+  await memories.getByLabel("キャラクタ").selectOption("sample_oshaberi");
+  await page.getByRole("button", { name: "会話" }).click();
+  await expect(chat.getByLabel("キャラクタ")).toHaveValue("sample_oshaberi");
+});
+
 test("記憶・設定は、会話の画面が出たあと、裏で先に読み込んでおく", async ({ page }) => {
   const recorded = await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true });
   await page.goto("/chat");

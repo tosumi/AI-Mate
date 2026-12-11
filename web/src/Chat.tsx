@@ -5,7 +5,7 @@
 import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
 import type { Api, Character, ConversationTurn, ProactiveMessage } from "./api";
 import { type Bubble, type ChatState, apply, initialChat, proactive, restore, sent } from "./chatState";
-import { recall, remember } from "./remember";
+import { recall } from "./remember";
 
 type Action =
   | { type: "sent"; characterId: string; text: string }
@@ -30,11 +30,11 @@ function reducer(chats: Chats, action: Action): Chats {
   return { ...chats, [action.characterId]: next };
 }
 
-type Props = { api: Api };
+// 選んでいるキャラクタは、記憶の画面と共有する(App が持つ)
+type Props = { api: Api; characterId: string; onCharacterChange: (id: string) => void };
 
-export function Chat({ api }: Props) {
+export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Props) {
   const [characters, setCharacters] = useState<Character[]>([]);
-  const [characterId, setCharacterIdState] = useState("");
   const [chats, dispatch] = useReducer(reducer, {});
   const state = chats[characterId] ?? initialChat;
   const [text, setText] = useState("");
@@ -46,11 +46,6 @@ export function Chat({ api }: Props) {
   const inputAreaRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const setCharacterId = (id: string) => {
-    setCharacterIdState(id);
-    remember("character", id); // 再表示のときに、同じキャラクタを開く
-  };
-
   useEffect(() => {
     Promise.all([api.characters(), api.proactiveMessages().catch(() => ({ messages: [] as ProactiveMessage[] }))]).then(
       ([list, { messages }]) => {
@@ -60,11 +55,11 @@ export function Chat({ api }: Props) {
         const first = messages.find((m) => list.some((c) => c.character_id === m.character_id))?.character_id;
         const saved = recall("character");
         const previous = list.some((c) => c.character_id === saved) ? saved : null;
-        if (list.length > 0) setCharacterIdState(first ?? previous ?? list[0].character_id);
+        if (list.length > 0) setCharacterId(first ?? previous ?? list[0].character_id);
       },
       (e: Error) => setLoadError(e.message),
     );
-  }, [api]);
+  }, [api, setCharacterId]);
 
   // 表示した自発発話(キャラクタとセッション)。同じメッセージを2回出さない(取り直しと既読の送信が行き違っても)
   const shown = useRef(new Set<string>());

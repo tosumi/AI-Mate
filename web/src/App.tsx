@@ -1,6 +1,6 @@
 // MyCompanion の Web の画面(本体仕様書 §15.1 の M7)。サインイン → 同意・年齢 → 会話・記憶・設定・アカウント。
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remember, recall } from "./remember";
 import { Account } from "./Account";
 import { Api } from "./api";
@@ -56,6 +56,13 @@ export function App() {
     setTabState(next);
     remember("tab", next);
   };
+  // 会話と記憶で、同じキャラクタを開く(ページごとに別々に選ばない。2026-12-01 のユーザーの指示)。
+  // 会話の画面が、最初に開くキャラクタ(話しかけてきたキャラクタ・前に開いていたキャラクタ)を決める
+  const [characterId, setCharacterIdState] = useState("");
+  const setCharacterId = useCallback((id: string) => {
+    setCharacterIdState(id);
+    remember("character", id); // 再表示のときに、同じキャラクタを開く
+  }, []);
   // 記憶・設定・アカウントの画面は、会話の画面が出たあとに、裏で読み込んでおく(開いたときに待たせない)
   const [prefetch, setPrefetch] = useState(false);
   useEffect(() => {
@@ -170,11 +177,11 @@ export function App() {
           {phase === "main" && api && (
             <>
               <div hidden={tab !== "chat"}>
-                <Chat api={api} />
+                <Chat api={api} characterId={characterId} onCharacterChange={setCharacterId} />
               </div>
               {(prefetch || tab === "memories") && (
                 <div hidden={tab !== "memories"}>
-                  <Memories api={api} active={tab === "memories"} />
+                  <Memories api={api} active={tab === "memories"} characterId={characterId} onCharacterChange={setCharacterId} />
                 </div>
               )}
               {(prefetch || tab === "settings") && (
