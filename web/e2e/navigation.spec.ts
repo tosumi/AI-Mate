@@ -84,8 +84,8 @@ test("再表示すると、見ていたページとキャラクタに戻り、�
   await expect(chat.getByLabel("キャラクタ")).toHaveValue("sample_kamoku"); // 開いていたキャラクタ
   await expect(chat.getByText("今日は雨だね")).toBeVisible(); // 会話の続き(サーバーから)
   await expect(chat.getByText("傘、持っていった?")).toBeVisible();
-  // 読み直した応答にも、評価・報告ができる(ターン番号つき)
-  await expect(chat.getByRole("button", { name: "この応答を 4 で評価する" }).first()).toBeVisible();
+  // 読み直した応答にも、報告ができる(ターン番号つき)
+  await expect(chat.getByRole("button", { name: "報告" }).first()).toBeVisible();
 });
 
 test("ページの見出しは画面に出さず、キャラクタの選択の行は、スクロールしてもメニューのすぐ下に残る", async ({ page }) => {

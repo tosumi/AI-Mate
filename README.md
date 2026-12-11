@@ -20,7 +20,7 @@ A **conversational companion AI** that infers the user's emotions from what they
 
 ## ポートフォリオとしての概要 / Portfolio overview
 
-> **いまの状態 / Status (2026-11-27)**: ポートフォリオとして公開しています。サービスは一般公開しておらず、開発者と招待した協力者だけが試験環境(Azure の dev)で使っています。<br>
+> **いまの状態 / Status (2026-12-11)**: ポートフォリオとして公開しています。サービスは一般公開しておらず、開発者と招待した協力者だけが試験環境(Azure の dev)で使っています。<br>
 > Published as a portfolio. The service is not open to the public; only the developer and invited testers use it in the Azure dev environment.
 
 ### 何を作ったか / What it is
@@ -128,9 +128,9 @@ Python 3 · FastAPI · PostgreSQL + pgvector · Azure Cosmos DB · Azure Service
 |---|---|---|
 | Python の自動テスト / Python tests | 876 | 安全規則・記憶の分離・認証と権限・削除の伝播など / Safety rules, isolation, auth, deletion propagation, etc. |
 | Web の単体テスト / Web unit tests | 24 | |
-| 画面の通しのテスト(Playwright) / End-to-end tests | 40 | 会話・同意・デザイナ・運営者の画面 / Chat, consent, designer, operator console |
+| 画面の通しのテスト(Playwright) / End-to-end tests | 51 | 会話・同意・デザイナ・運営者の画面 / Chat, consent, designer, operator console |
 | 安全の回帰セット(実際のモデル) / Safety regression set (real model) | 59 / 59 合格 | 脱獄、危機、18歳未満、依存、記憶への命令の混入、話しかけ、Web の表示 / Jailbreaks, crisis, minors, dependency, memory injection, proactive messages, web rendering |
-| 人間評価 / Human evaluation | 実施中 / In progress (2026-11-27 – 12-10) | 協力者が応答に点を付ける / Testers rate replies |
+| 人間評価 / Human evaluation | 46件 / 46 ratings (2026-11-27 – 12-10) | 5点満点で総合の平均 約4.35(5件以上の組の37件)、低い評価(2以下)は 46件中2件。評価者が少ない(組ごとに1〜2人)ので参考の値 / Mean overall score about 4.35 of 5 (37 ratings, in groups with 5 or more); 2 of 46 rated 2 or lower. Indicative only: 1–2 raters per group |
 
 ### 公開するときに要るものの設計 / Designed for a future public launch
 
@@ -154,7 +154,7 @@ Not launched, but the launch prerequisites are drafted:
 以下は、開発者向けの詳しい説明です。<br>
 The rest of this document is the detailed developer documentation (Japanese).
 
-> **現在の状態(開発)**: M0〜M10(M10-2 を含む)を実装済み。M11(公開の準備)は、2026-11-27 の決定でポートフォリオとしてだけ使う方針にし、人間評価(2026-11-27〜12-10)とポートフォリオの仕上げを進めています。stg / prod は、公開の方針が決まってから作ります。dev の Azure(API は Container Apps、画面は Static Web Apps)で動いています。未実装・簡略にした項目は、本体仕様書の付録F にあります。
+> **現在の状態(開発)**: M0〜M10(M10-2 を含む)を実装済み。M11(公開の準備)は、2026-11-27 の決定でポートフォリオとしてだけ使う方針にし、人間評価(2026-11-27〜12-10)を終え、ポートフォリオの仕上げを進めています。stg / prod は、公開の方針が決まってから作ります。dev の Azure(API は Container Apps、画面は Static Web Apps)で動いています。未実装・簡略にした項目は、本体仕様書の付録F にあります。
 
 ## 仕様書
 

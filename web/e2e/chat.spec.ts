@@ -3,6 +3,9 @@
 
 import { expect, test } from "@playwright/test";
 import { mockApi, normalReply } from "./mockApi";
+import { RATINGS_URL } from "./ratings";
+
+test.use({ baseURL: RATINGS_URL }); // 評価の欄を出す画面で確かめる
 
 const SESSION = "11111111-1111-1111-1111-111111111111";
 

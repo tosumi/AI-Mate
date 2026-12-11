@@ -2,6 +2,9 @@
 
 import { expect, test } from "@playwright/test";
 import { mockApi, normalReply } from "./mockApi";
+import { RATINGS_URL } from "./ratings";
+
+test.use({ baseURL: RATINGS_URL }); // 評価の欄を出す画面で確かめる
 
 const MESSAGE = {
   character_id: "sample_kamoku",

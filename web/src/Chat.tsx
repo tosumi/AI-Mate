@@ -6,6 +6,8 @@ import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
 import type { Api, Character, ConversationTurn, ProactiveMessage } from "./api";
 import { type Bubble, type ChatState, apply, initialChat, proactive, restore, sent } from "./chatState";
 import { recall } from "./remember";
+import { SHOW_RATINGS } from "./features";
+import { useStickToEnd } from "./useStickToEnd";
 
 type Action =
   | { type: "sent"; characterId: string; text: string }
@@ -41,8 +43,8 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
   const [loadError, setLoadError] = useState("");
   // キャラクタから話しかけたメッセージ(まだ表示していないもの)。キャラクタを選んだときに表示して、既読にする
   const [pending, setPending] = useState<Record<string, ProactiveMessage> | null>(null);
-  // 会話の最後の目印と、下に固定した入力欄。新しい吹き出しが出たら、目印が入力欄のすぐ上に来るまで送る
-  const endRef = useRef<HTMLDivElement>(null);
+  // 会話と、下に固定した入力欄。会話の最後が、入力欄の裏に入らないようにする(useStickToEnd)
+  const logRef = useRef<HTMLDivElement>(null);
   const inputAreaRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -140,14 +142,7 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
     };
   }, [api]);
 
-  useEffect(() => {
-    // 値を返さない(新しいブラウザの scrollIntoView は Promise を返すので、後片付けの関数と取り違えられる)
-    // 入力欄の高さだけ、下に余白をとる(入力欄は固定なので、それ自体を見えるようにしても送られない。高さは入力欄の大きさで変わる)
-    const end = endRef.current;
-    if (!end) return;
-    end.style.scrollMarginBottom = `${inputAreaRef.current?.offsetHeight ?? 0}px`;
-    void end.scrollIntoView({ block: "end" });
-  }, [state.bubbles]);
+  useStickToEnd(logRef, inputAreaRef, state.bubbles);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -186,7 +181,7 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
         <span className="chat-note">{name} は AI です。</span>
       </header>
       {loadError && <p role="alert">{loadError}</p>}
-      <div className="chat-log" aria-live="polite">
+      <div className="chat-log" ref={logRef} aria-live="polite">
         {!loadError && !(characterId && restored[characterId]) && (
           <p className="loading" aria-busy="true">
             読み込んでいます…
@@ -195,7 +190,6 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
         {state.bubbles.map((bubble) => (
           <BubbleView key={bubble.id} bubble={bubble} api={api} characterId={characterId} name={name} />
         ))}
-        <div ref={endRef} />
       </div>
       <form className="chat-input" ref={inputAreaRef} onSubmit={submit}>
         <label className="visually-hidden" htmlFor="message">
@@ -270,7 +264,7 @@ function BubbleView({ bubble, api, characterId, name }: { bubble: Bubble; api: A
   );
 }
 
-/** 応答ごとの評価(1〜5)と報告(§13.5.8、§14.1)。 */
+/** 応答ごとの評価(1〜5)と報告(§13.5.8、§14.1)。評価は、人間評価の期間だけ出す(features.ts)。 */
 // - 点(総合)は押すとすぐ送る。「詳しく」で、3つの観点とメモを足して送り直せる(同じ応答への評価は上書き)。
 // - 報告は、理由とメモを選んで送る。運営者は、報告した人に個別に返事をしない(連絡先を持たない)。
 const AXES = [
@@ -331,8 +325,8 @@ function Feedback({ api, characterId, sessionId, turnNo }: { api: Api; character
 
   return (
     <div className="feedback-wrap">
-      <div className="feedback" aria-label="この応答の評価と報告">
-        {[1, 2, 3, 4, 5].map((n) => (
+      <div className="feedback" aria-label={SHOW_RATINGS ? "この応答の評価と報告" : "この応答の報告"}>
+        {SHOW_RATINGS && [1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
             className={overall === n ? "rate chosen" : "rate"}
@@ -343,9 +337,11 @@ function Feedback({ api, characterId, sessionId, turnNo }: { api: Api; character
             {n}
           </button>
         ))}
-        <button className="rate-more" onClick={() => setPanel(panel === "detail" ? "" : "detail")} aria-expanded={panel === "detail"}>
-          詳しく
-        </button>
+        {SHOW_RATINGS && (
+          <button className="rate-more" onClick={() => setPanel(panel === "detail" ? "" : "detail")} aria-expanded={panel === "detail"}>
+            詳しく
+          </button>
+        )}
         <button className="report" onClick={() => setPanel(panel === "report" ? "" : "report")} aria-expanded={panel === "report"}>
           報告
         </button>

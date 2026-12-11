@@ -165,7 +165,7 @@ export async function mockApi(
 
 function corsHeaders() {
   return {
-    "access-control-allow-origin": "http://localhost:5174",
+    "access-control-allow-origin": "*",
     "access-control-allow-headers": "authorization,content-type",
     "access-control-allow-methods": "GET,POST,PUT,DELETE",
   };
