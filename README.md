@@ -20,7 +20,7 @@ A **conversational companion AI** that infers the user's emotions from what they
 
 ## ポートフォリオとしての概要 / Portfolio overview
 
-> **いまの状態 / Status (2026-12-11)**: ポートフォリオとして公開しています。サービスは一般公開しておらず、開発者と招待した協力者だけが試験環境(Azure の dev)で使っています。<br>
+> **いまの状態 / Status (2026-12-12)**: ポートフォリオとして公開しています。サービスは一般公開しておらず、開発者と招待した協力者だけが試験環境(Azure の dev)で使っています。<br>
 > Published as a portfolio. The service is not open to the public; only the developer and invited testers use it in the Azure dev environment.
 
 ### 何を作ったか / What it is
@@ -154,7 +154,7 @@ Not launched, but the launch prerequisites are drafted:
 以下は、開発者向けの詳しい説明です。<br>
 The rest of this document is the detailed developer documentation (Japanese).
 
-> **現在の状態(開発)**: M0〜M10(M10-2 を含む)を実装済み。M11(公開の準備)は、2026-11-27 の決定でポートフォリオとしてだけ使う方針にし、人間評価(2026-11-27〜12-10)を終え、ポートフォリオの仕上げを進めています。stg / prod は、公開の方針が決まってから作ります。dev の Azure(API は Container Apps、画面は Static Web Apps)で動いています。未実装・簡略にした項目は、本体仕様書の付録F にあります。
+> **現在の状態(開発)**: M0〜M11(M10-2 を含む)が完了しました(2026-12-12)。M11(公開の準備)は、2026-11-27 の決定でポートフォリオとしてだけ使う方針にし、人間評価(2026-11-27〜12-10)とポートフォリオの仕上げまでを行いました。stg / prod は、公開の方針が決まってから作ります。dev の Azure(API は Container Apps、画面は Static Web Apps)で動いています。未実装・簡略にした項目は、本体仕様書の付録F にあります。
 
 ## 仕様書
 
@@ -322,7 +322,7 @@ v1.0のマイルストーンは、M0(クラウド基盤)に続いて、M1〜M5�
 
 ## 実装(開発の始め方)
 
-実装は Python + FastAPI、Web の画面は TypeScript + React(`web/`)です。現在は **M11(公開の準備。ポートフォリオとしての仕上げ)** の途中です。進み具合は本体仕様書の §15.1 と付録F にあります(作業の引き継ぎメモは、開発者の手元だけに置き、リポジトリには含めません)。
+実装は Python + FastAPI、Web の画面は TypeScript + React(`web/`)です。**M11(公開の準備。ポートフォリオとしての仕上げ)** まで完了しています。進み具合は本体仕様書の §15.1 と付録F にあります(作業の引き継ぎメモは、開発者の手元だけに置き、リポジトリには含めません)。
 
 応答は、感情推定 → 応答方針(Planner)→ 応答モードの判定(無言を含む)→ 応答の生成(1回)→ 出力前チェック、の順に作ります。検証のときは `--compose two_stage` で、以前の2段階(下書き → 感情フィルタ)に切り替えられ、`--filter both` で下書きとフィルタ後を並べて比べられます。会話は、セッションの終了時に短期記憶になり、日次整理で中期へ、昇格と月次の概要で長期へ移ります。次の会話では、関係する記憶が検索されて、応答に使われます。
 
