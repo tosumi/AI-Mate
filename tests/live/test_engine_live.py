@@ -38,7 +38,7 @@ async def env():
     database = Database(PostgresConfig.from_env())
     await database.open(min_size=1, max_size=2)
     cosmos_handle, cosmos = open_cosmos(
-        CosmosConfig.from_env(), settings.turns_retention_days, settings.security_events_retention_days
+        CosmosConfig.from_env(), settings
     )
     llm = AzureOpenAILLMClient(AzureOpenAIConfig.from_env(environ), settings)
     stores = PgCosmosStores(database, cosmos, settings)

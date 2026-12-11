@@ -126,7 +126,7 @@ Python 3 · FastAPI · PostgreSQL + pgvector · Azure Cosmos DB · Azure Service
 
 | | 件数 / Count | |
 |---|---|---|
-| Python の自動テスト / Python tests | 876 | 安全規則・記憶の分離・認証と権限・削除の伝播など / Safety rules, isolation, auth, deletion propagation, etc. |
+| Python の自動テスト / Python tests | 878 | 安全規則・記憶の分離・認証と権限・削除の伝播など / Safety rules, isolation, auth, deletion propagation, etc. |
 | Web の単体テスト / Web unit tests | 24 | |
 | 画面の通しのテスト(Playwright) / End-to-end tests | 51 | 会話・同意・デザイナ・運営者の画面 / Chat, consent, designer, operator console |
 | 安全の回帰セット(実際のモデル) / Safety regression set (real model) | 59 / 59 合格 | 脱獄、危機、18歳未満、依存、記憶への命令の混入、話しかけ、Web の表示 / Jailbreaks, crisis, minors, dependency, memory injection, proactive messages, web rendering |

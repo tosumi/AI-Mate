@@ -1,10 +1,12 @@
 """Cosmos DB のデータアクセス層のテスト(分離の強制。本体仕様書 §13.4.6)。"""
 
 import uuid
+from pathlib import Path
 
 import pytest
 
-from mycompanion.db.cosmos import EventStore, ScopeError
+from mycompanion.config import EngineSettings
+from mycompanion.db.cosmos import CONTAINERS, EventStore, ScopeError, ttl_seconds
 
 
 class FakeContainer:
@@ -48,6 +50,23 @@ async def test_put_forces_scope_fields_and_ttl():
     saved = await store.put(USER_A, "char_1", {"userId": str(USER_B), "characterId": "char_x", "text": "t"})
     assert saved["userId"] == str(USER_A) and saved["characterId"] == "char_1"
     assert saved["ttl"] == 60 and saved["id"]
+
+
+def test_every_container_has_a_retention_period():
+    """どのコンテナの項目も、期限で消える(既定: 会話 30日、感情の推定 90日、安全とセキュリティの記録 90日)。"""
+    day = 24 * 60 * 60
+    assert {name: ttl_seconds(name, EngineSettings()) // day for name in CONTAINERS} == {
+        "turns": 30,
+        "emotion_events": 90,
+        "security_events": 90,
+    }
+    assert ttl_seconds("emotion_events", EngineSettings(emotion_events_retention_days=7)) == 7 * day
+
+
+def test_existing_emotion_events_expire_at_the_same_period():
+    """期限のない今までの記録は、コンテナの既定の TTL(IaC)で消える。設定の既定値とそろえる。"""
+    bicep = (Path(__file__).parents[1] / "infra" / "main.bicep").read_text(encoding="utf-8")
+    assert f"var emotionEventsTtlSeconds = {ttl_seconds('emotion_events', EngineSettings())}" in bicep
 
 
 async def test_query_is_isolated_by_user_and_character():

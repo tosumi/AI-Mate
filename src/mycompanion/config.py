@@ -389,6 +389,8 @@ class EngineSettings(BaseModel):
     memory_promotion_min_days: int = Field(default=3, ge=1)
     memory_promotion_min_refs: int = Field(default=3, ge=1)
     turns_retention_days: int = Field(default=30, ge=1)
+    # 感情の推定の記録(emotion_events)。今までの記録の期限は、infra/main.bicep の emotionEventsTtlSeconds でそろえる
+    emotion_events_retention_days: int = Field(default=90, ge=1)
 
     # LLM のモデルは、Bicep のデプロイで決め、デプロイ名とモデル名・版を環境変数で渡す(§11.1、§11.5.9)。
     # 記録に使う名前は AzureOpenAIConfig.model_id。ここには持たない(実際のデプロイと食い違うため)

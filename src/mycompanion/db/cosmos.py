@@ -13,14 +13,19 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
-from mycompanion.config import CosmosConfig
+from mycompanion.config import CosmosConfig, EngineSettings
 
 # コンテナ名と、既定の TTL を決める設定キー(EngineSettings の属性名)
 CONTAINERS = {
     "turns": "turns_retention_days",
-    "emotion_events": None,  # 感情履歴は、ユーザーの削除要求か、アカウント削除で消す
+    "emotion_events": "emotion_events_retention_days",
     "security_events": "security_events_retention_days",
 }
+
+
+def ttl_seconds(container: str, settings: EngineSettings) -> int:
+    """コンテナの項目に付ける TTL(秒)。"""
+    return int(getattr(settings, CONTAINERS[container])) * 24 * 60 * 60
 
 
 class ScopeError(ValueError):
@@ -151,22 +156,18 @@ class _CosmosHandle:
         await self._credential.close()
 
 
-def open_cosmos(
-    config: CosmosConfig, turns_ttl_days: int, security_ttl_days: int
-) -> tuple[_CosmosHandle, CosmosStores]:
-    """Cosmos DB に接続する。認証は Entra ID。戻り値のハンドルは、終了時に close する。"""
+def open_cosmos(config: CosmosConfig, settings: EngineSettings) -> tuple[_CosmosHandle, CosmosStores]:
+    """Cosmos DB に接続する。項目には、設定の保持期間(CONTAINERS)を TTL として付ける。認証は Entra ID。戻り値のハンドルは、終了時に close する。"""
     from azure.cosmos.aio import CosmosClient
     from azure.identity.aio import DefaultAzureCredential
 
     credential = DefaultAzureCredential()
     client = CosmosClient(config.endpoint, credential=credential)
     database = client.get_database_client(config.database)
-    day = 24 * 60 * 60
     stores = CosmosStores(
-        turns=EventStore(database.get_container_client("turns"), ttl_seconds=turns_ttl_days * day),
-        emotion_events=EventStore(database.get_container_client("emotion_events")),
-        security_events=EventStore(
-            database.get_container_client("security_events"), ttl_seconds=security_ttl_days * day
-        ),
+        **{
+            name: EventStore(database.get_container_client(name), ttl_seconds=ttl_seconds(name, settings))
+            for name in CONTAINERS
+        }
     )
     return _CosmosHandle(client, credential), stores

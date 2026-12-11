@@ -731,7 +731,7 @@ def create_app_from_env() -> FastAPI:
         # 接続は、イベントループが動き始めてから開く
         await database.open()
         cosmos_client, cosmos_stores = open_cosmos(
-            cosmos_config, settings.turns_retention_days, settings.security_events_retention_days
+            cosmos_config, settings
         )
         llm = AzureOpenAILLMClient(openai_config, settings)
         stores = PgCosmosStores(database, cosmos_stores, settings)

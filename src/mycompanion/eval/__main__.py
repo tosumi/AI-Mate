@@ -216,7 +216,7 @@ async def run_ratings(args: argparse.Namespace) -> int:
     database = Database(PostgresConfig.from_env())
     await database.open(min_size=1, max_size=1)
     cosmos_handle, cosmos = open_cosmos(
-        CosmosConfig.from_env(), settings.turns_retention_days, settings.security_events_retention_days
+        CosmosConfig.from_env(), settings
     )
     try:
         ops = AccountOps(PgAccountStore(database, cosmos, PgMemoryStore(database, settings)))

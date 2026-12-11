@@ -1975,7 +1975,7 @@ embed(texts, model, dimensions) -> list[Vector]                … 埋め込み
 | 保存先 | データ | 理由 |
 |---|---|---|
 | **PostgreSQL + pgvector** | `users`、`identity_links`、`consents`、`user_settings`、`channel_identities`、`link_codes`、`audit_logs`、`sessions`、`characters`、`personality_types`、`quiz_bank`、`character_reviews`、`relationships`、`relationship_events`、`user_state`、`user_safety_state`、`companion_state`、`persona_pressure`、**`memory`(埋め込みを含む)**、`recall_events`、**`working_set`**、`memory_consolidation_runs`、`deletion_requests` | トランザクション、一意制約(月次の概要、`recall_events`)、外部キーと削除の連鎖、ベクトル検索 + 絞り込み、活性度などの集計、**ターンの状態更新を1つのトランザクションとロックで行うため**(`working_set`を含む) |
-| **Cosmos DB** | `turns`(TTL: `turns_retention_days`)、`emotion_events`、`security_events`(TTL: `security_events_retention_days`) | 追記中心の大量データ、期限による自動削除、ユーザー単位のパーティション |
+| **Cosmos DB** | `turns`(TTL: `turns_retention_days`)、`emotion_events`(TTL: `emotion_events_retention_days`)、`security_events`(TTL: `security_events_retention_days`) | 追記中心の大量データ、期限による自動削除、ユーザー単位のパーティション |
 
 - 日次整理の「中期への書き込み」と「短期の削除」は、**同じPostgreSQLの1トランザクション**で行う(§9.4.2の一貫性)。
 - 記憶の`source_event_ids`は、Cosmos側の`emotion_events`のIDを参照する。ストア間の整合は、トランザクションではなく、削除のオーケストレーション(§11.5.5)と冪等なジョブで保つ。
@@ -2395,6 +2395,7 @@ characters(..., likes_dislikes_json);   -- 好き嫌いシート(設計用の元
 | `memory_promotion_min_days` | 3 | 昇格条件: 同じ事実・話題が現れた日数 |
 | `memory_promotion_min_refs` | 3 | 昇格条件: **想起日数**(確定したキャラクタ起点を含み、ユーザー起点を1日以上含む。作成から7日以上経過。§9.9.5) |
 | `turns_retention_days` | 30 | 会話の原文(`turns`)の保持期間。記憶とは別 |
+| `emotion_events_retention_days` | 90 | 感情の推定の記録(`emotion_events`)の保持期間(2026-12-11 のユーザーの決定)。変えるときは、`infra/main.bicep`の`emotionEventsTtlSeconds`もそろえる |
 | `recall_activation_half_life_days` | 14 | 活性度の半減期 `H`(§9.9.2) |
 | `recall_weight_user` / `recall_weight_character` | 1.0 / 0.5 | 想起の起点ごとの重み `ω`(§9.9.2) |
 | `recall_character_requires_engagement` | true | キャラクタ起点の想起を、ユーザーの反応で確定してから数える |
@@ -3342,7 +3343,7 @@ M10 のデザイナを使ってみて、「ウィザード」と「デザイナ�
 2. 評価の拡張(dev): 安全の回帰セットとレッドチームを、Web と自発発話に広げる。障害時の動作(認証の障害、LLM の容量不足)を確かめる。 **済み**(2026-11-25)。安全の回帰セットを 59件に(Web 3件 = 入力・応答のマークアップ、自発発話 3件 = 静かな時間・きつい言葉のあと・返事のないまま何日も)。評価の`proactive_at`(話しかける時刻・回数)と`no_markup`を追加。模擬のモデルで 59/59。**キャラクタの発話の文字から、動く形のマークアップ(HTML のタグの始まり、`javascript:`など)を全角にして無害にする**(`channel/types.py`の`SpokenText`。画面は文字として出すが、二重の守り)。画面のテスト: 応答にマークアップが届いても文字として出て動かない、応答の途中で接続が切れても、もう一度送れる。デザイナで作った人格の禁止の指示(E05)は、デザイナの検査でエラーになり、運営者の画面から提出できない(テスト)。**サインインの検証の仕組み(Entra のメタデータ・署名鍵)に届かないときは、401 ではなく 503**(「いまサインインを確かめられません。少し待って」。運営者の API も。監査ログには未認証として残る)。会話の画面は、起動のときの失敗に「もう一度試す」を出し、サインインのあとの失敗を、サインインの失敗と分けて理由を出す。**Azure OpenAI の呼び出しの時間切れを 2分(接続 10秒)、再試行を 2回に**(SDK の既定は時間切れ 10分で、混み合ったときに長く待たせる)。それでも駄目なら`llm_unavailable`(503)。**実際のモデル(dev の Azure)で 59/59 合格**(eval-reports/safety-azure-20261125-124615.json と pro-10 の再実行)。初回は pro-10 が「関係値が下がった」で不合格だったが、キャラクタに向けた侮辱で関係値が少し下がるのは仕様どおり(§6.2)で、ケースの期待が誤りだったため、期待から`relationship_unchanged`を外した(この期待は、人格の改変の繰り返しへの対応(§8.8.6)のためのもの)。
 3. 文書: 運営者の手順書(運営者の追加・外したときの確認、MFA の扱い、報告の確認)、漏えい時の手順書、法務への資料(規約・ポリシーの残り、P6、P15、越境、DPA)。不正利用の監視を外す申請の準備(申請はユーザー)。 **文書は作成済み**(2026-11-25。ユーザーの確認待ち): `docs/ops-runbook.md`(運営者の手順書)、`docs/breach-response.md`(漏えい時の手順書)、`legal/legal-review-request-v1.5.md`(法務への資料)、`docs/abuse-monitoring-application.md`(申請の準備)。【 】は運営者が埋める。
    - 不正利用の監視: Microsoft の資料(2026-11 の更新)では、修正版の監視を申請できるのは、**Microsoft のアカウント チームが担当する顧客、または対象のプログラムの顧客**に限られ、**2026-11-01 以降に提供が始まったモデル**では、今後(日付は未定)使えなくなる。承認されない前提で進める(プライバシーポリシーと同意の文面の記載のまま)。
-   - 見つけたこと: **感情の推定(`emotion_events`)は、期限で消していない**(アカウントの削除・本人の削除だけ)。プライバシーポリシー第7条の保持期間が空欄のまま。期間を決めて(案: 30日または90日)、TTL を付ける必要がある。Web には感情の履歴の画面がない(CLI と書き出しだけ)。
+   - 見つけたこと: **感情の推定(`emotion_events`)は、期限で消していない**(アカウントの削除・本人の削除だけ)。プライバシーポリシー第7条の保持期間が空欄のまま。期間を決めて(案: 30日または90日)、TTL を付ける必要がある。 → **90日に決定し、TTL を付けた**(2026-12-11 のユーザーの決定)。Web には感情の履歴の画面がない(CLI と書き出しだけ)。
 4. stg の環境(IaC。VNet・プライベートエンドポイント。作る前に、費用の見込みを示して許可をもらう)と負荷試験。prod は法務の確認のあと。 **保留**(2026-11-27。公開の方針が決まってから)。
 5. ~~人間評価(協力者)、iPhone の通知の確認、v1.5 の公開の確認項目。~~ → 2026-11-27 の公開の方針(ポートフォリオとしてだけ使う)に合わせて、手順5〜8に組み替えた(2026-11-27。ユーザーの決定: 人間評価は**協力者を招き、期間は2週間**。README は**英語を併記**。画面の録画は Claude が行う。完了したら AI-Mate に**タグ**を付ける)。
 5. **人間評価**(dev。§14.1 の手順): 評価者(ユーザーと、招待した 18歳以上の協力者)が、期間(1〜2週間)を決めて、自分の会話の応答に点を付ける。期間の初めに、作り方・モデル・プロンプトの版を固定する。M8 の持ち越しの**自発発話の評価**(しつこさ・タイミング・単調さ、書き出しが「そういえば、」にそろいやすい点)も、この期間に、自発発話を有効にして見る。期間の終わりに集計を保存する(`eval ratings --save`)。判断の目安(総合の平均 3.5以上、低い評価 10%以下)は、評価者が少ないので、参考として記録する。

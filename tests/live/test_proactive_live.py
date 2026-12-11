@@ -31,7 +31,7 @@ async def env():
     database = Database(PostgresConfig.from_env())
     await database.open(min_size=1, max_size=2)
     cosmos_handle, cosmos = open_cosmos(
-        CosmosConfig.from_env(), settings.turns_retention_days, settings.security_events_retention_days
+        CosmosConfig.from_env(), settings
     )
     stores = PgCosmosStores(database, cosmos, settings)
     user_id = await database.resolve_user("test", f"proactive-live-{uuid.uuid4()}")

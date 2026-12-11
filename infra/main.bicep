@@ -289,7 +289,10 @@ resource cosmosDb 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2024-11-15
   properties: { resource: { id: 'mycompanion' } }
 }
 
-// パーティションキーは /userId。TTL は項目ごとに指定する(defaultTtl: -1)
+// パーティションキーは /userId。TTL は項目ごとに指定する(defaultTtl: -1)。
+// emotion_events だけは、期限を付ける前(2026-12-11 より前)の記録にも期限がかかるように、既定の TTL を持たせる(90日。
+// アプリの設定 emotion_events_retention_days の既定値とそろえる)。
+var emotionEventsTtlSeconds = 7776000
 resource cosmosContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2024-11-15' = [
   for name in ['turns', 'emotion_events', 'security_events']: {
     parent: cosmosDb
@@ -298,7 +301,7 @@ resource cosmosContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/co
       resource: {
         id: name
         partitionKey: { paths: ['/userId'], kind: 'Hash' }
-        defaultTtl: -1
+        defaultTtl: name == 'emotion_events' ? emotionEventsTtlSeconds : -1
       }
     }
   }

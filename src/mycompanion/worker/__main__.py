@@ -68,7 +68,7 @@ async def open_context() -> AsyncIterator[Context]:
     database = Database(cfg.PostgresConfig.from_env())
     await database.open(min_size=1, max_size=4)
     cosmos_handle, cosmos = open_cosmos(
-        cfg.CosmosConfig.from_env(), settings.turns_retention_days, settings.security_events_retention_days
+        cfg.CosmosConfig.from_env(), settings
     )
     llm = AzureOpenAILLMClient(cfg.AzureOpenAIConfig.from_env(), settings)
     # 外部テナントのアカウントの削除(設定がなければ None。削除は保留のまま残る。§15.1 の M6-3)
