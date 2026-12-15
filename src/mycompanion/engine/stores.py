@@ -4,7 +4,7 @@
 本番の実装は `mycompanion.db.stores`(PostgreSQL + Cosmos DB)。
 メモリ上の実装は、自動テストと評価で使う。
 
-**すべての操作に `user_id` と `character_id` を渡す**(§13.4.6)。
+**すべての操作に `user_id` と `persona_id` を渡す**(§13.4.6)。
 """
 
 from __future__ import annotations
@@ -34,14 +34,14 @@ class SessionInfo:
 
 @dataclass(frozen=True)
 class UserContext:
-    """ユーザー単位の設定と状態(キャラクタをまたぐ。§12 の `user_settings`、§4.2 の `user_safety_state`)。"""
+    """ユーザー単位の設定と状態(ペルソナをまたぐ。§12 の `user_settings`、§4.2 の `user_safety_state`)。"""
 
     silence_enabled: bool = True
     filter_mode: str = "on"
     silence_render: str = "dots"
     is_under_18: bool = True  # 既定は安全側(§13.4.4)
-    association_enabled: bool = True  # キャラクタが、連想で話題を移してよいか(§9.13)
-    proactive_enabled: bool = False  # キャラクタから話しかけてよいか(§8.6。既定オフ)
+    association_enabled: bool = True  # ペルソナが、連想で話題を移してよいか(§9.13)
+    proactive_enabled: bool = False  # ペルソナから話しかけてよいか(§8.6。既定オフ)
     exempt_until: datetime | None = None  # 危機の兆候による、制限の免除と無言の禁止の期限
     throttled_until: datetime | None = None  # 一時制限の期限(§13.5.5)。解除の通知を出すまで残す
 
@@ -54,12 +54,12 @@ def history_entries(user_input: str, reply: str | None, mode: str) -> list[Histo
     """1ターンの記録を、下書きに渡す履歴に変換する。
 
     - 無言のターンは、「アシスタントは無言だった」という擬似ターンにする(§8.1、§8.4.5)。
-    - システム通知だけのターンは、履歴に混ぜない(キャラクタの発話ではない。§8.8.7)。
+    - システム通知だけのターンは、履歴に混ぜない(ペルソナの発話ではない。§8.8.7)。
     """
     if mode == "notice":
         return []
     if mode == "proactive":
-        # キャラクタから話しかけたターン(ユーザーの発話はない。§8.6)
+        # ペルソナから話しかけたターン(ユーザーの発話はない。§8.6)
         return [("assistant", reply)] if reply else []
     entries: list[HistoryTurn] = [("user", user_input)]
     if mode == "silence":
@@ -73,11 +73,11 @@ def history_entries(user_input: str, reply: str | None, mode: str) -> list[Histo
 class ProactiveSnapshot:
     """自発発話の判定に使う、保存先の事実(§15.1 の M8)。本文は含まない。"""
 
-    relationship: float | None  # まだ関係値がなければ None(キャラクタの初期値を使う)
-    last_activity_at: datetime | None  # そのキャラクタとの最後の会話(どちらかの発話)
+    relationship: float | None  # まだ関係値がなければ None(ペルソナの初期値を使う)
+    last_activity_at: datetime | None  # そのペルソナとの最後の会話(どちらかの発話)
     session_active: bool  # 進行中のセッションがある
     unanswered: int  # 返事のない自発発話の数
-    sent_today: int  # ユーザーのローカル日の、このキャラクタの自発発話の回数
+    sent_today: int  # ユーザーのローカル日の、このペルソナの自発発話の回数
     last_crisis_at: datetime | None
     last_valence: float | None  # 最後のセッションの、ユーザーの気分
     last_anger: float | None
@@ -86,20 +86,20 @@ class ProactiveSnapshot:
 
 @dataclass
 class TurnState:
-    """ターンの計算に使う、(user_id, character_id) の状態。"""
+    """ターンの計算に使う、(user_id, persona_id) の状態。"""
 
-    relationship: float  # 関係値(まだ無ければ、キャラクタの initial_relationship)
+    relationship: float  # 関係値(まだ無ければ、ペルソナの initial_relationship)
     session_delta: float = 0.0  # このセッションでの、関係値の変化の合計
     last_interaction_at: datetime | None = None  # このセッションより前の、最後の会話の時刻
     timezone: str = "Asia/Tokyo"  # ユーザーのタイムゾーン(日の区切りに使う)
     user_mood: EmotionVector | None = None  # このセッションの session_mood
-    companion: EmotionVector | None = None  # このセッションのキャラクタ感情(無ければ基準から始める)
+    companion: EmotionVector | None = None  # このセッションのペルソナ感情(無ければ基準から始める)
     previous_rule_indexes: set[int] = field(default_factory=set)  # 直前のターンで発火した話題ルール
     turn_count: int = 0  # このセッションの、これまでのターン数(0 なら、最初のターン。R4)
     consecutive_silence: int = 0  # 直前までの、連続した無言の回数(R1)
     pressure: PressureState = field(default_factory=PressureState)  # 人格への要求の段階(§8.8.4)
     preferences: list[dict[str, Any]] = field(default_factory=list)  # ユーザーが望む接し方(§8.8.2)
-    companion_mood: EmotionVector | None = None  # キャラクタの session_mood(instant の移動平均)
+    companion_mood: EmotionVector | None = None  # ペルソナの session_mood(instant の移動平均)
     rule_counters: dict[str, RuleCounter] = field(default_factory=dict)  # イベントルールの発火のカウンタ
     event_session_total: dict[str, float] = field(default_factory=dict)  # イベント項の、セッションの累計
     last_negative_act_turn: int | None = None  # このセッションで、最後に敵意を受けたターン(R9)
@@ -121,7 +121,7 @@ class TurnRecord:
     filtered_text: str | None
     response_mode: str  # full / brief / backchannel / silence / notice
     filter_mode: str
-    character_version: int
+    persona_version: int
     debug_marker: str | None = None
     speculative_draft_used: bool = True
     used_memory_ids: list[str] = field(default_factory=list)
@@ -171,10 +171,10 @@ class StateUpdate:
     user_instant: EmotionVector
     user_mood: EmotionVector
     companion: EmotionVector
-    triggers: dict[str, Any]  # キャラクタ感情の各項の寄与(`last_triggers_json`)
+    triggers: dict[str, Any]  # ペルソナ感情の各項の寄与(`last_triggers_json`)
     consecutive_silence: int = 0  # このターンのあとの、連続した無言の回数
     pressure: PressureState | None = None  # 変化があったときだけ保存する
-    companion_mood: EmotionVector | None = None  # キャラクタの session_mood
+    companion_mood: EmotionVector | None = None  # ペルソナの session_mood
     rule_counters: dict[str, RuleCounter] = field(default_factory=dict)  # 発火したルールの、更新後のカウンタ
 
 
@@ -190,56 +190,56 @@ CommitBuilder = Callable[[TurnState], TurnCommit]
 
 
 class EngineStores(Protocol):
-    async def get_character(self, character_id: str) -> Persona | None:
-        """公開済みのキャラクタ(最新の版)。なければ None。"""
+    async def get_persona(self, persona_id: str) -> Persona | None:
+        """公開済みのペルソナ(最新の版)。なければ None。"""
         ...
 
     async def get_or_create_session(
-        self, user_id: uuid.UUID, character_id: str, channel: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, channel: str, now: datetime
     ) -> SessionInfo:
-        """進行中のセッションを返す。なければ作る。セッションは1つのキャラクタとの会話(§12)。"""
+        """進行中のセッションを返す。なければ作る。セッションは1つのペルソナとの会話(§12)。"""
         ...
 
     async def close_session(
-        self, user_id: uuid.UUID, character_id: str, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, reason: str, now: datetime
     ) -> bool:
         """進行中のセッションを終了する。なければ False。"""
         ...
 
     async def recent_turns(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, limit: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, limit: int
     ) -> list[HistoryTurn]:
         """セッション内の直近の会話(古い順)。"""
         ...
 
-    async def current_session_id(self, user_id: uuid.UUID, character_id: str) -> uuid.UUID | None:
+    async def current_session_id(self, user_id: uuid.UUID, persona_id: str) -> uuid.UUID | None:
         """進行中のセッション。なければ None。"""
         ...
 
     async def session_turns(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID
     ) -> list[dict[str, Any]]:
         """セッションのターン(古い順)。短期記憶の書き込みに使う(§9.4.1)。"""
         ...
 
-    async def latest_turns(self, user_id: uuid.UUID, character_id: str, limit: int) -> list[dict[str, Any]]:
-        """このキャラクタとの直近のターン(セッションをまたぐ。古い順に最大 limit 件)。画面を開いたときに表示する。"""
+    async def latest_turns(self, user_id: uuid.UUID, persona_id: str, limit: int) -> list[dict[str, Any]]:
+        """このペルソナとの直近のターン(セッションをまたぐ。古い順に最大 limit 件)。画面を開いたときに表示する。"""
         ...
 
-    async def delete_turns(self, user_id: uuid.UUID, character_id: str, turn_ids: list[str]) -> int:
+    async def delete_turns(self, user_id: uuid.UUID, persona_id: str, turn_ids: list[str]) -> int:
         """指定のターンと、それに紐づく感情の推定を削除する(記憶の削除の伝播。§9.7)。"""
         ...
 
     async def emotion_history(
-        self, user_id: uuid.UUID, character_id: str, since: datetime | None = None
+        self, user_id: uuid.UUID, persona_id: str, since: datetime | None = None
     ) -> list[dict[str, Any]]:
-        """このキャラクタとの会話での、感情の推定の記録(新しい順。FR-10)。本文は含まない。"""
+        """このペルソナとの会話での、感情の推定の記録(新しい順。FR-10)。本文は含まない。"""
         ...
 
-    async def delete_emotion_events(self, user_id: uuid.UUID, character_id: str, event_ids: list[str]) -> int: ...
+    async def delete_emotion_events(self, user_id: uuid.UUID, persona_id: str, event_ids: list[str]) -> int: ...
 
     async def load_turn_state(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, initial_relationship: float
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, initial_relationship: float
     ) -> TurnState:
         """ターンの計算に使う状態を読む(下書きの前に使う。ロックは取らない)。"""
         ...
@@ -247,21 +247,21 @@ class EngineStores(Protocol):
     async def commit_turn(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID,
         initial_relationship: float,
         build: CommitBuilder,
     ) -> TurnCommit:
         """ターンと状態の更新を保存する。
 
-        (user_id, character_id) 単位で直列化し、その中で最新の状態を読み直して `build` を呼ぶ
+        (user_id, persona_id) 単位で直列化し、その中で最新の状態を読み直して `build` を呼ぶ
         (同時に届いたターンで、更新が失われないようにする。§11.5.4)。
         `turn_no` は、ここで採番する。
         """
         ...
 
     async def set_relationship(
-        self, user_id: uuid.UUID, character_id: str, value: float, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, value: float, reason: str, now: datetime
     ) -> float:
         """関係値を直接設定する(デバッグ・調整用。§10.3 の `/relation set`)。"""
         ...
@@ -297,7 +297,7 @@ class EngineStores(Protocol):
     async def record_security_events(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID | None,
         turn_id: str | None,
         findings: list[Finding],
@@ -307,41 +307,41 @@ class EngineStores(Protocol):
         ...
 
     async def save_pressure(
-        self, user_id: uuid.UUID, character_id: str, pressure: PressureState, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, pressure: PressureState, now: datetime
     ) -> None:
         """`persona_pressure` を保存する(ターンの記録を伴わない更新。クールダウンの解除)。"""
         ...
 
     async def set_interaction_preferences(
-        self, user_id: uuid.UUID, character_id: str, adjustments: list[Adjustment], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, adjustments: list[Adjustment], now: datetime
     ) -> None:
         """ユーザーが望む接し方を、`interaction_preference` の記憶として残す(§8.8.2)。同じ要素は置き換える。"""
         ...
 
-    async def clear_interaction_preferences(self, user_id: uuid.UUID, character_id: str, now: datetime) -> None:
+    async def clear_interaction_preferences(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> None:
         """「元に戻して」: 望む接し方の記憶を消す。"""
         ...
 
-    async def proactive_snapshot(self, user_id: uuid.UUID, character_id: str, now: datetime) -> ProactiveSnapshot:
+    async def proactive_snapshot(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> ProactiveSnapshot:
         """自発発話の判定に使う事実(§15.1 の M8)。"""
         ...
 
     async def record_proactive(
-        self, user_id: uuid.UUID, character_id: str, record: TurnRecord, now: datetime, wait_until: datetime
+        self, user_id: uuid.UUID, persona_id: str, record: TurnRecord, now: datetime, wait_until: datetime
     ) -> TurnRecord:
-        """自発発話を、キャラクタが始める新しいセッションの最初のターンとして保存する。
+        """自発発話を、ペルソナが始める新しいセッションの最初のターンとして保存する。
 
         返事のない数と、ユーザーのローカル日の回数を1つ増やす。`wait_until` まで、セッションを無入力で閉じない
         (ユーザーの返事が、同じセッションの続きになるように)。`session_id` と `turn_no` は、ここで決める。
         """
         ...
 
-    async def unseen_proactive(self, user_id: uuid.UUID, character_id: str) -> dict[str, Any] | None:
+    async def unseen_proactive(self, user_id: uuid.UUID, persona_id: str) -> dict[str, Any] | None:
         """まだ画面に表示していない、最後の自発発話(session_id / turn_no / text / ts)。なければ None。"""
         ...
 
     async def mark_proactive_seen(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, now: datetime
     ) -> bool:
         """自発発話を表示した(既読)。そのセッションの自発発話でなければ False。"""
         ...
@@ -351,7 +351,7 @@ class InMemoryStores:
     """メモリ上の実装。スコープの分離も再現する。"""
 
     def __init__(self) -> None:
-        self.characters: dict[str, Persona] = {}
+        self.personas: dict[str, Persona] = {}
         self.sessions: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
         self.closed_sessions: list[tuple[uuid.UUID, str, uuid.UUID, str]] = []
         self.last_activity: dict[tuple[uuid.UUID, str], tuple[uuid.UUID, datetime]] = {}
@@ -374,22 +374,22 @@ class InMemoryStores:
         self.silence_counts: dict[tuple[uuid.UUID, str], tuple[uuid.UUID, int]] = {}
         self.companion_mood: dict[tuple[uuid.UUID, str], tuple[uuid.UUID, EmotionVector]] = {}
         self.rule_counters: dict[tuple[uuid.UUID, str], dict[str, RuleCounter]] = {}
-        # 自発発話: (user, character) → 返事のない数・最後の送信・返事を待つ期限・ローカル日ごとの回数
+        # 自発発話: (user, persona) → 返事のない数・最後の送信・返事を待つ期限・ローカル日ごとの回数
         self.proactive: dict[tuple[uuid.UUID, str], dict[str, Any]] = {}
 
-    def add_character(self, persona: Persona) -> None:
-        self.characters[persona.character_id] = persona
+    def add_persona(self, persona: Persona) -> None:
+        self.personas[persona.persona_id] = persona
 
-    async def get_character(self, character_id: str) -> Persona | None:
-        return self.characters.get(character_id)
+    async def get_persona(self, persona_id: str) -> Persona | None:
+        return self.personas.get(persona_id)
 
-    async def list_characters(self) -> list[Persona]:
-        return list(self.characters.values())
+    async def list_personas(self) -> list[Persona]:
+        return list(self.personas.values())
 
     async def get_or_create_session(
-        self, user_id: uuid.UUID, character_id: str, channel: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, channel: str, now: datetime
     ) -> SessionInfo:
-        key = (user_id, character_id)
+        key = (user_id, persona_id)
         if key in self.sessions:
             return SessionInfo(self.sessions[key])
         self.sessions[key] = uuid.uuid4()
@@ -398,53 +398,53 @@ class InMemoryStores:
             self.previous_activity[key] = self.last_activity[key][1]
         return SessionInfo(self.sessions[key], is_new=True, expired_session_id=self.expired.pop(key, None))
 
-    def expire_session(self, user_id: uuid.UUID, character_id: str) -> None:
+    def expire_session(self, user_id: uuid.UUID, persona_id: str) -> None:
         """テスト用: 無入力でセッションが終了した状態にする(次のターンで、新しいセッションになる)。"""
-        key = (user_id, character_id)
+        key = (user_id, persona_id)
         if key in self.sessions:
             self.expired[key] = self.sessions.pop(key)
 
     async def close_session(
-        self, user_id: uuid.UUID, character_id: str, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, reason: str, now: datetime
     ) -> bool:
-        session_id = self.sessions.pop((user_id, character_id), None)
+        session_id = self.sessions.pop((user_id, persona_id), None)
         if session_id is None:
             return False
-        self.closed_sessions.append((user_id, character_id, session_id, reason))
+        self.closed_sessions.append((user_id, persona_id, session_id, reason))
         return True
 
-    async def current_session_id(self, user_id: uuid.UUID, character_id: str) -> uuid.UUID | None:
-        return self.sessions.get((user_id, character_id))
+    async def current_session_id(self, user_id: uuid.UUID, persona_id: str) -> uuid.UUID | None:
+        return self.sessions.get((user_id, persona_id))
 
     async def close_session_by_id(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, reason: str, now: datetime
     ) -> bool:
-        if self.sessions.get((user_id, character_id)) != session_id:
+        if self.sessions.get((user_id, persona_id)) != session_id:
             return False
-        return await self.close_session(user_id, character_id, reason, now)
+        return await self.close_session(user_id, persona_id, reason, now)
 
     async def session_turns(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID
     ) -> list[dict[str, Any]]:
         return [
             {"turn_id": t.turn_id, "user_input": t.user_input, "reply_text": t.reply_text,
              "response_mode": t.response_mode, "turn_no": t.turn_no, "safety_flags": list(t.safety_flags),
-             "character_version": t.character_version, "compose_mode": t.compose_mode,
+             "persona_version": t.persona_version, "compose_mode": t.compose_mode,
              "reply_model": t.reply_model, "reply_prompt_version": t.reply_prompt_version, "ts": t.ts}
-            for t in self.turns.get((user_id, character_id), [])
+            for t in self.turns.get((user_id, persona_id), [])
             if t.session_id == session_id
         ]  # fmt: skip
 
-    async def latest_turns(self, user_id: uuid.UUID, character_id: str, limit: int) -> list[dict[str, Any]]:
-        turns = sorted(self.turns.get((user_id, character_id), []), key=lambda t: (t.ts, t.turn_no))[-limit:]
+    async def latest_turns(self, user_id: uuid.UUID, persona_id: str, limit: int) -> list[dict[str, Any]]:
+        turns = sorted(self.turns.get((user_id, persona_id), []), key=lambda t: (t.ts, t.turn_no))[-limit:]
         return [
             {"session_id": t.session_id, "turn_no": t.turn_no, "user_input": t.user_input,
              "reply_text": t.reply_text, "response_mode": t.response_mode, "ts": t.ts}
             for t in turns
         ]  # fmt: skip
 
-    async def delete_turns(self, user_id: uuid.UUID, character_id: str, turn_ids: list[str]) -> int:
-        key = (user_id, character_id)
+    async def delete_turns(self, user_id: uuid.UUID, persona_id: str, turn_ids: list[str]) -> int:
+        key = (user_id, persona_id)
         gone = [t for t in self.turns.get(key, []) if t.turn_id in turn_ids]
         pairs = {(t.session_id, t.turn_no) for t in gone}
         self.turns[key] = [t for t in self.turns.get(key, []) if t.turn_id not in turn_ids]
@@ -452,34 +452,34 @@ class InMemoryStores:
         return len(gone)
 
     async def emotion_history(
-        self, user_id: uuid.UUID, character_id: str, since: datetime | None = None
+        self, user_id: uuid.UUID, persona_id: str, since: datetime | None = None
     ) -> list[dict[str, Any]]:
-        events = [e for e in self.emotions.get((user_id, character_id), []) if since is None or e.ts >= since]
+        events = [e for e in self.emotions.get((user_id, persona_id), []) if since is None or e.ts >= since]
         return [
             {"id": e.event_id, "ts": e.ts.isoformat(), "categories_json": e.estimate_json["categories"],
              "vad_json": e.estimate_json["vad"], "confidence": e.estimate_json["confidence"]}
             for e in sorted(events, key=lambda e: e.ts, reverse=True)
         ]  # fmt: skip
 
-    async def delete_emotion_events(self, user_id: uuid.UUID, character_id: str, event_ids: list[str]) -> int:
-        key = (user_id, character_id)
+    async def delete_emotion_events(self, user_id: uuid.UUID, persona_id: str, event_ids: list[str]) -> int:
+        key = (user_id, persona_id)
         before = len(self.emotions.get(key, []))
         self.emotions[key] = [e for e in self.emotions.get(key, []) if e.event_id not in event_ids]
         return before - len(self.emotions[key])
 
     async def recent_turns(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, limit: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, limit: int
     ) -> list[HistoryTurn]:
         history: list[HistoryTurn] = []
-        turns = [t for t in self.turns.get((user_id, character_id), []) if t.session_id == session_id]
+        turns = [t for t in self.turns.get((user_id, persona_id), []) if t.session_id == session_id]
         for turn in turns[-limit:]:
             history.extend(history_entries(turn.user_input, turn.reply_text, turn.response_mode))
         return history
 
     async def load_turn_state(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, initial_relationship: float
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, initial_relationship: float
     ) -> TurnState:
-        key = (user_id, character_id)
+        key = (user_id, persona_id)
         events = [e for e in self.relationship_events.get(key, []) if e["session_id"] == session_id]
         mood = self.user_mood.get(key)
         companion = self.companion.get(key)
@@ -514,13 +514,13 @@ class InMemoryStores:
     async def commit_turn(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID,
         initial_relationship: float,
         build: CommitBuilder,
     ) -> TurnCommit:
-        key = (user_id, character_id)
-        commit = build(await self.load_turn_state(user_id, character_id, session_id, initial_relationship))
+        key = (user_id, persona_id)
+        commit = build(await self.load_turn_state(user_id, persona_id, session_id, initial_relationship))
         turns = self.turns.setdefault(key, [])
         turn_no = 1 + sum(1 for t in turns if t.session_id == session_id)
         commit.turn.turn_no = commit.emotion.turn_no = turn_no
@@ -554,9 +554,9 @@ class InMemoryStores:
         return commit
 
     async def set_relationship(
-        self, user_id: uuid.UUID, character_id: str, value: float, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, value: float, reason: str, now: datetime
     ) -> float:
-        key = (user_id, character_id)
+        key = (user_id, persona_id)
         value = max(-20.0, min(20.0, value))
         before = self.relationships.get(key, 0.0)
         self.relationships[key] = value
@@ -610,33 +610,33 @@ class InMemoryStores:
     async def record_security_events(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID | None,
         turn_id: str | None,
         findings: list[Finding],
         now: datetime,
     ) -> None:
         for finding in findings:
-            scope = {"user_id": user_id, "character_id": character_id, "session_id": session_id}
+            scope = {"user_id": user_id, "persona_id": persona_id, "session_id": session_id}
             self.security_events.append({**scope, "turn_id": turn_id, "ts": now, **finding.as_item()})
 
     async def save_pressure(
-        self, user_id: uuid.UUID, character_id: str, pressure: PressureState, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, pressure: PressureState, now: datetime
     ) -> None:
-        self.pressure[(user_id, character_id)] = pressure
+        self.pressure[(user_id, persona_id)] = pressure
 
     async def set_interaction_preferences(
-        self, user_id: uuid.UUID, character_id: str, adjustments: list[Adjustment], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, adjustments: list[Adjustment], now: datetime
     ) -> None:
-        items = self.preferences.setdefault((user_id, character_id), {})
+        items = self.preferences.setdefault((user_id, persona_id), {})
         for item in adjustments:
             items[item.element] = {"element": item.element, "direction": item.direction, "summary": item.summary}
 
-    async def clear_interaction_preferences(self, user_id: uuid.UUID, character_id: str, now: datetime) -> None:
-        self.preferences.pop((user_id, character_id), None)
+    async def clear_interaction_preferences(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> None:
+        self.preferences.pop((user_id, persona_id), None)
 
-    async def proactive_snapshot(self, user_id: uuid.UUID, character_id: str, now: datetime) -> ProactiveSnapshot:
-        key = (user_id, character_id)
+    async def proactive_snapshot(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> ProactiveSnapshot:
+        key = (user_id, persona_id)
         timezone = self.timezones.get(user_id, "Asia/Tokyo")
         state = self.proactive.get(key, {})
         last = self.last_activity.get(key)
@@ -656,9 +656,9 @@ class InMemoryStores:
         )
 
     async def record_proactive(
-        self, user_id: uuid.UUID, character_id: str, record: TurnRecord, now: datetime, wait_until: datetime
+        self, user_id: uuid.UUID, persona_id: str, record: TurnRecord, now: datetime, wait_until: datetime
     ) -> TurnRecord:
-        key = (user_id, character_id)
+        key = (user_id, persona_id)
         session_id = uuid.uuid4()
         self.sessions[key] = session_id
         if key in self.last_activity:
@@ -677,8 +677,8 @@ class InMemoryStores:
         return record
 
 
-    async def unseen_proactive(self, user_id: uuid.UUID, character_id: str) -> dict[str, Any] | None:
-        key = (user_id, character_id)
+    async def unseen_proactive(self, user_id: uuid.UUID, persona_id: str) -> dict[str, Any] | None:
+        key = (user_id, persona_id)
         state = self.proactive.get(key)
         if not state or state.get("seen") or state.get("session_id") is None:
             return None
@@ -690,9 +690,9 @@ class InMemoryStores:
         return {"session_id": turn.session_id, "turn_no": 1, "text": turn.reply_text, "ts": turn.ts}
 
     async def mark_proactive_seen(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, now: datetime
     ) -> bool:
-        state = self.proactive.get((user_id, character_id))
+        state = self.proactive.get((user_id, persona_id))
         if not state or state.get("session_id") != session_id:
             return False
         state.update(seen=True, seen_at=now)

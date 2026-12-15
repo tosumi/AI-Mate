@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from mycompanion.emotion.models import CATEGORY_NAMES
 
@@ -22,9 +22,9 @@ TRAIT_KEYS = ("introversion", *DELTA_KEYS)
 
 # 接し方の調整(§5.6)の選択肢
 ADJUSTABLE_CHOICES = ("tone_softness", "distance", "talk_amount", "question_frequency", "humor")
-FIXED_CHOICES = ("first_person", "speech_endings", "catchphrases", "core_values", "character_name")
+FIXED_CHOICES = ("first_person", "speech_endings", "catchphrases", "core_values", "persona_name")
 
-CHARACTER_ID_PATTERN = r"^[A-Za-z0-9_]+$"
+PERSONA_ID_PATTERN = r"^[A-Za-z0-9_]+$"
 
 Unit = float  # 0〜1
 Signed = float  # -1〜1
@@ -71,6 +71,14 @@ class Adaptation(_Model):
     adjustable: list[str] = list(ADJUSTABLE_CHOICES)
     fixed: list[str] = list(FIXED_CHOICES)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_old_names(cls, data: Any) -> Any:
+        # 呼び方の統一の前の名前(character_name)も受け付け、新しい名前に直す(persona-terminology.md)
+        if isinstance(data, dict) and isinstance(data.get("fixed"), list):
+            data = {**data, "fixed": ["persona_name" if f == "character_name" else f for f in data["fixed"]]}
+        return data
+
 
 class Preference(_Model):
     topic: str = Field(min_length=1)
@@ -98,7 +106,7 @@ class SilencePolicy(_Model):
 
 
 class AppraisalRule(_Model):
-    """話題ルール(§5.4)。その話題が出たとき、キャラクタの感情がどう動くか。"""
+    """話題ルール(§5.4)。その話題が出たとき、ペルソナの感情がどう動くか。"""
 
     topic: str = Field(min_length=1)
     match: Literal["semantic"] = "semantic"
@@ -122,13 +130,13 @@ class EventWhen(_Model):
 
     relationship: Bounds | None = None  # 関係値の範囲(-20〜+20)
     target: Literal["character", "any"] | None = None
-    companion: dict[str, Bounds] = {}  # 前のターンのキャラクタ感情の範囲
+    companion: dict[str, Bounds] = {}  # 前のターンのペルソナ感情の範囲
     min_act_intensity: float | None = Field(default=None, ge=0, le=1)
     session_turn: Literal["first", "any"] | None = None
 
 
 class EventRule(_Model):
-    """イベントルール(本体仕様書 §7.1 の④)。出来事(発話行為、久しぶりの会話)への、キャラクタの感情の反応。"""
+    """イベントルール(本体仕様書 §7.1 の④)。出来事(発話行為、久しぶりの会話)への、ペルソナの感情の反応。"""
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
     trigger: EventTrigger
@@ -149,7 +157,7 @@ class LikedItem(_Model):
 
     id: str
     strength: Strength = "medium"
-    # with_character は、ユーザーとキャラクタの間の行為のときだけ反応する(関わり方の判定を使う項目だけ)
+    # with_character は、ユーザーとペルソナの間の行為のときだけ反応する(関わり方の判定を使う項目だけ)
     scope: Literal["any", "with_character"] = "any"
 
 
@@ -205,7 +213,18 @@ class Review(_Model):
 
 class PersonaDefinition(_Model):
     schema_version: Literal[1] = 1
-    character_id: str = Field(pattern=CHARACTER_ID_PATTERN)
+    persona_id: str = Field(pattern=PERSONA_ID_PATTERN)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_old_names(cls, data: Any) -> Any:
+        # 手元に保存された YAML(デザイナの書き出し)や、保存済みの定義は、古い名前(character_id)のことがある。
+        # 読み込むときに、新しい名前に直す(persona-terminology.md)。両方あるときは、新しい名前を使う
+        if isinstance(data, dict) and "character_id" in data:
+            data = dict(data)
+            old = data.pop("character_id")
+            data.setdefault("persona_id", old)
+        return data
     version: str = "0.1.0"
     status: Literal["draft", "review", "published", "deprecated"] = "draft"
     name: str = Field(min_length=1)

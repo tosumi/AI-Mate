@@ -84,7 +84,7 @@ def activation(events: list[RecallEvent], today: date, preference: float, settin
     """A_eff = Σ ω_j × 2^(−Δ_j / H) + γ × max(preference, 0)(§9.9.2)。
 
     想起は、日ごと・起点ごとに1回。同じ日に両方の起点があれば、大きいほうの重みを使う。
-    確定していない(pending / discarded)キャラクタ起点の想起は、数えない。
+    確定していない(pending / discarded)ペルソナ起点の想起は、数えない。
     """
     per_day: dict[date, float] = {}
     for event in events:

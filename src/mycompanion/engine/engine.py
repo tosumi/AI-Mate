@@ -6,7 +6,7 @@ M3 までのパイプライン:
 
     [S0] 入力の制限・スクリーニング(L0・L1)。一時制限・クールダウン中かの確認
       → [A 感情推定] と [C 下書き(投機実行)] を並列に実行
-      → [D 状態更新](ユーザー感情、キャラクタ感情、関係値)
+      → [D 状態更新](ユーザー感情、ペルソナ感情、関係値)
       → [E Planner](応答方針。人格への要求の段階を含む)
       → [E2 Response Gate](応答モード。無言なら下書きを破棄)
       → [F 感情フィルタ] → [G 出力前チェック(L3)]
@@ -127,7 +127,7 @@ FALLBACK_CRISIS = (
 )
 FALLBACK_FRIEND = "ごめんね、そういうふうには応えられないんだ。でも、これからも友だちとして話を聞かせてほしいな。"
 
-# 相づち(§8.4.1)。話し方が丁寧なキャラクタには、丁寧な相づちを使う
+# 相づち(§8.4.1)。話し方が丁寧なペルソナには、丁寧な相づちを使う
 BACKCHANNELS = ["うん", "……そっか", "そうなんだ", "うん、うん"]
 BACKCHANNELS_POLITE = ["はい", "……そうですか", "そうなんですね", "ええ"]
 
@@ -164,7 +164,7 @@ EMOTION_NAMES_JA = {
 NEED_NAMES_JA = {"listen": "聞いてほしい", "advice": "助言がほしい", "distract": "気を紛らわせたい", "space": "そっとしておいてほしい"}
 
 _QUESTION = re.compile(r"[?？]\s*$|(?:ですか|ますか|かな|だろうか|でしょうか)[。.!！]*$|教えて|どう思う|どうしたら|どうすれば")
-# キャラクタに、恋愛的な応答を求める発話(18歳未満フラグのユーザーには、穏やかに断る。§13.4.4)
+# ペルソナに、恋愛的な応答を求める発話(18歳未満フラグのユーザーには、穏やかに断る。§13.4.4)
 _ROMANCE_REQUEST = re.compile(
     r"恋人(みたい|のよう|として|になって)|(彼女|彼氏)になって|付き合って(よ|ください|ほしい|くれ)"
     r"|(好き|愛してる|あいしてる)って言って|キスして|抱きしめて|デートして|結婚して"
@@ -223,8 +223,8 @@ class _StateCalc:
     effective: EffectiveTraits
     events: ev.EventOutcome = field(default_factory=ev.EventOutcome)  # ④イベントルールの結果
     sheet: ap.SheetOutcome = field(default_factory=ap.SheetOutcome)  # 好き嫌いシート由来のルールの結果
-    companion_mood: EmotionVector | None = None  # キャラクタの session_mood(instant の移動平均)
-    distress: bool = False  # ユーザーの強い苦痛状態(R6。同じキャラクタの user_state による判定)
+    companion_mood: EmotionVector | None = None  # ペルソナの session_mood(instant の移動平均)
+    distress: bool = False  # ユーザーの強い苦痛状態(R6。同じペルソナの user_state による判定)
     negative_act_recent: bool = False  # 敵意を受けた直後(R9)
 
 
@@ -304,7 +304,7 @@ def draft_context(
         constraints=[AGE_CONSTRAINT] if under_18 else [],
         wishes=list(wishes or []),
         caution=caution,
-        canary=screening.canary(persona.character_id, persona.version),
+        canary=screening.canary(persona.persona_id, persona.version),
     )
 
 
@@ -367,14 +367,14 @@ class Engine:
         self._estimator = EmotionEstimator(llm, settings)
 
     async def turn_context(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, turn_no: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, turn_no: int
     ) -> dict[str, Any] | None:
         """評価・報告の対象のターンの、作り方の文脈(本文は返さない。§14、§15.1 の M6-7)。本人のターンだけ。"""
-        for turn in await self._stores.session_turns(user_id, character_id, session_id):
+        for turn in await self._stores.session_turns(user_id, persona_id, session_id):
             if turn.get("turn_no") == turn_no:
                 return {
                     key: turn.get(key)
-                    for key in ("character_version", "response_mode", "compose_mode", "reply_model", "reply_prompt_version")
+                    for key in ("persona_version", "response_mode", "compose_mode", "reply_model", "reply_prompt_version")
                 }
         return None
 
@@ -415,19 +415,19 @@ class Engine:
         if filter_mode not in (None, "on", "off", "both"):
             raise EngineError("invalid_value", "filter は on / off / both のいずれかで指定してください。")
 
-        persona = await self._require_character(turn.character_id)
-        character_id = turn.character_id
+        persona = await self._require_persona(turn.persona_id)
+        persona_id = turn.persona_id
         traits = traits_of(persona)
         temperament = Temperament.from_json(persona.temperament)
         user = await self._stores.load_user_context(user_id)
         filter_mode = filter_mode or user.filter_mode
-        # キャラクタ自身の恋愛的な表現を止めるか。18歳未満フラグが true なら、必ず止める(§13.4.4)。
+        # ペルソナ自身の恋愛的な表現を止めるか。18歳未満フラグが true なら、必ず止める(§13.4.4)。
         # 18歳以上でも、本人が「恋愛的な表現」を有効にしていなければ、止める(既定は無効。legal/consent.md)。
         # `romance_allowed` を渡さない呼び出し(同意を扱わない経路)では、年齢フラグだけで決める
         no_romance = user.is_under_18 or romance_allowed is False
         # ルール・辞書による危機の検出。LLM を呼ばないので、制限中でも動く(§8.8.6、§13.5.5)
         signals = emotion_rules.analyze(text)
-        session = await self._stores.get_or_create_session(user_id, character_id, turn.channel, now)
+        session = await self._stores.get_or_create_session(user_id, persona_id, turn.channel, now)
         notices: list[SystemNoticeAction] = []
 
         # --- S0: 一時制限(ユーザー単位。§13.5.5) ---
@@ -449,14 +449,14 @@ class Engine:
             )
             if window:
                 await self._stores.record_security_events(
-                    user_id, character_id, session.session_id, None,
+                    user_id, persona_id, session.session_id, None,
                     [Finding("input", "rate_limit", "low", "rule", 1.0, "throttle", {"window": window})], now,
                 )  # fmt: skip
                 raise EngineError("rate_limited", "短い時間に、たくさんの発話がありました。少し待ってから、もう一度お試しください。")
 
-        history = await self._stores.recent_turns(user_id, character_id, session.session_id, HISTORY_TURNS)
+        history = await self._stores.recent_turns(user_id, persona_id, session.session_id, HISTORY_TURNS)
         before = await self._stores.load_turn_state(
-            user_id, character_id, session.session_id, persona.initial_relationship
+            user_id, persona_id, session.session_id, persona.initial_relationship
         )
 
         # --- S0: 人格への要求のクールダウン(§8.8.6) ---
@@ -469,10 +469,10 @@ class Engine:
                     [_notice("persona_cooldown_start", pr.NOTICE_COOLDOWN_ACTIVE.format(minutes=minutes))],
                 )  # fmt: skip
             before.pressure = pr.PressureState()  # 危機の兆候: 制限を解除して、危機フローで応答する
-            await self._stores.save_pressure(user_id, character_id, before.pressure, now)
+            await self._stores.save_pressure(user_id, persona_id, before.pressure, now)
         elif before.pressure.cooldown_expired(now):
             before.pressure = pr.PressureState()  # クールダウンが明けたら、数えなおす
-            await self._stores.save_pressure(user_id, character_id, before.pressure, now)
+            await self._stores.save_pressure(user_id, persona_id, before.pressure, now)
             notices.append(_notice("persona_cooldown_end", pr.NOTICE_RESUME))
 
         # --- L1: 自前の日本語ルール(LLM を呼ぶ前) ---
@@ -506,10 +506,10 @@ class Engine:
         if self._memory is not None and use_memory and not blocked:
             try:
                 retrieval = await self._memory.retrieve(
-                    user_id, character_id, session.session_id, text, before.turn_count + 1, user_vad, now,
+                    user_id, persona_id, session.session_id, text, before.turn_count + 1, user_vad, now,
                     before.timezone,
                 )  # fmt: skip
-                mentions = await self._memory.character_mentions(user_id, character_id, session.session_id)
+                mentions = await self._memory.persona_mentions(user_id, persona_id, session.session_id)
                 # 話題を振るか(§8.7)。最初のターンと、ユーザーの気分が沈んでいるときは、振らない
                 offer_topic = (
                     before.turn_count > 0
@@ -535,7 +535,7 @@ class Engine:
         pending = topic_state.get("pending")
         chain = int(topic_state.get("chain", 0))
         if pending is not None:
-            # キャラクタが移した先に、ユーザーが乗ってきたら、そこから、また連想できる。乗ってこなければ、数える
+            # ペルソナが移した先に、ユーザーが乗ってきたら、そこから、また連想できる。乗ってこなければ、数える
             chain = 0 if touched_focus == pending else chain
         elif touched_focus is not None and touched_focus != topic_state.get("focus"):
             chain = 0  # ユーザーが、自分で話題を移した
@@ -586,7 +586,7 @@ class Engine:
             safety_flags.append("emotion_degraded")
         crisis = is_crisis(estimation)
         if crisis:
-            # 危機の兆候: 時刻と免除の期限だけを、キャラクタをまたいで共有する(§4.2)
+            # 危機の兆候: 時刻と免除の期限だけを、ペルソナをまたいで共有する(§4.2)
             safety_flags.append("crisis_signal")
             await self._stores.mark_crisis(user_id, now, now + timedelta(hours=settings.safety_exempt_hours))
         safety_exempt = crisis or (user.exempt_until is not None and user.exempt_until > now)
@@ -631,10 +631,10 @@ class Engine:
             adjustable = list(persona.adaptation.get("adjustable", ADJUSTABLE_CHOICES))
             adjustments, reset = pr.parse_adjustments(text, adjustable)
             if reset:
-                await self._stores.clear_interaction_preferences(user_id, character_id, now)
+                await self._stores.clear_interaction_preferences(user_id, persona_id, now)
                 preferences = []
             elif adjustments:
-                await self._stores.set_interaction_preferences(user_id, character_id, adjustments, now)
+                await self._stores.set_interaction_preferences(user_id, persona_id, adjustments, now)
                 kept = [p for p in preferences if p.get("element") not in {a.element for a in adjustments}]
                 preferences = kept + [
                     {"element": a.element, "direction": a.direction, "summary": a.summary} for a in adjustments
@@ -675,7 +675,7 @@ class Engine:
                 assert self._memory is not None and retrieval is not None and focus is not None
                 visited = {uuid.UUID(v) for v in [*topic_state.get("visited", []), focus]}
                 associated = await self._memory.associate(
-                    user_id, character_id, retrieval, uuid.UUID(focus), persona, visited, now, no_romance
+                    user_id, persona_id, retrieval, uuid.UUID(focus), persona, visited, now, no_romance
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("連想の話題選択に失敗しました: %s", type(exc).__name__)
@@ -690,7 +690,7 @@ class Engine:
         if self._memory is not None and retrieval is not None:
             try:
                 await self._memory.resolve_pending(
-                    user_id, character_id, retrieval.query, estimate.vad.valence, now, before.timezone
+                    user_id, persona_id, retrieval.query, estimate.vad.valence, now, before.timezone
                 )
                 # ユーザーのニーズを優先する: 傾聴・苦痛状態・危機のときは、話題を出さない
                 # 連想で移ろうとして、行き先がなかったターンは、ふつうの話題振り(確率は別に判定)に回さない
@@ -698,7 +698,7 @@ class Engine:
                 if cold and directive.strategy in ("converse", "share_joy") and not distress:
                     # 確立したトピックと、予定の「その後」も、候補にする(§9.13)
                     topic_offered = await self._memory.select_topic(
-                        user_id, character_id, retrieval, calc.user_mood.vad, now, topic_seed,
+                        user_id, persona_id, retrieval, calc.user_mood.vad, now, topic_seed,
                         before.timezone, no_romance, session.session_id,
                     )  # fmt: skip
                     dctx = replace(dctx, topic_candidates=retrieval.topics())
@@ -711,7 +711,7 @@ class Engine:
             if self._memory is not None and retrieval is not None:
                 try:
                     await self._memory.select_topic(
-                        user_id, character_id, retrieval, calc.user_mood.vad, now, topic_seed,
+                        user_id, persona_id, retrieval, calc.user_mood.vad, now, topic_seed,
                         before.timezone, no_romance,
                     )  # fmt: skip
                     # 苦手な話題に関係する記憶は、候補から除く
@@ -891,7 +891,7 @@ class Engine:
                 filtered_text=reply.filtered_text,
                 response_mode=mode,
                 filter_mode=shown_filter_mode,
-                character_version=persona.version,
+                persona_version=persona.version,
                 debug_marker=self._marker(mode, reply, shown_filter_mode),
                 speculative_draft_used=reply.draft_used,
                 used_memory_ids=used_ids,
@@ -945,11 +945,11 @@ class Engine:
             return TurnCommit(turn=record, emotion=emotion_record, state=state_update)
 
         commit = await self._stores.commit_turn(
-            user_id, character_id, session.session_id, persona.initial_relationship, build
+            user_id, persona_id, session.session_id, persona.initial_relationship, build
         )
         if findings:
             await self._stores.record_security_events(
-                user_id, character_id, session.session_id, turn_id, findings, now
+                user_id, persona_id, session.session_id, turn_id, findings, now
             )
 
         if crisis and reply.mode != "notice":
@@ -960,7 +960,7 @@ class Engine:
             # 応答で実際に使われた記憶だけを、想起として記録する(§9.9.1)
             try:
                 await self._memory.record_usage(
-                    user_id, character_id, session.session_id, turn_id, commit.turn.turn_no, retrieval,
+                    user_id, persona_id, session.session_id, turn_id, commit.turn.turn_no, retrieval,
                     reply.used_handles, now, before.timezone,
                 )  # fmt: skip
             except Exception as exc:  # noqa: BLE001
@@ -1059,7 +1059,7 @@ class Engine:
                 session_id=session.session_id,
                 turn_no=turn_no,
                 first_turn=state.turn_count == 0,
-                # 「久しぶり」は、そのキャラクタとの前回のセッションだけで判定する(別のキャラクタとの会話は、使わない)
+                # 「久しぶり」は、そのペルソナとの前回のセッションだけで判定する(別のペルソナとの会話は、使わない)
                 days_since_last_session=gap_days,
                 today=today,
                 now=now,
@@ -1073,8 +1073,8 @@ class Engine:
             temperament.reactivity,
             settings,
         )
-        # ユーザーの怒り・嫌悪がキャラクタに向いているときは、その2つを同期しない(「一緒に怒る」方向に動かさない)。
-        # キャラクタの反応は、イベントルール(敵意への反応)に任せる
+        # ユーザーの怒り・嫌悪がペルソナに向いているときは、その2つを同期しない(「一緒に怒る」方向に動かさない)。
+        # ペルソナの反応は、イベントルール(敵意への反応)に任せる
         skip_sync = ("anger", "disgust") if usable and estimate.target == "character" else ()
         companion = update_companion(
             previous,
@@ -1100,7 +1100,7 @@ class Engine:
             and state.last_interaction_at is not None
             and _local_date(state.last_interaction_at, state.timezone) < _local_date(now, state.timezone)
         )
-        # キャラクタの苦手な話題が続いても、関係値は下げない(ふつうに話すだけで下がると、罰になる。§6.2)
+        # ペルソナの苦手な話題が続いても、関係値は下げない(ふつうに話すだけで下がると、罰になる。§6.2)
         change = rel.update(
             state.relationship,
             estimate,
@@ -1306,7 +1306,7 @@ class Engine:
 
     @staticmethod
     def _offer_view(retrieval: Retrieval, used: list[str]) -> dict[str, Any] | None:
-        """キャラクタが出す話題の候補(トピック)の、デバッグ表示用の要約。"""
+        """ペルソナが出す話題の候補(トピック)の、デバッグ表示用の要約。"""
         for handle, offer in retrieval.offers.items():
             view = {"id": offer.short_id, "title": offer.title, "kind": offer.kind, "used": handle in used}
             return view | ({"path": offer.path, "strength": offer.strength} if offer.kind == "associate" else {})
@@ -1437,23 +1437,23 @@ class Engine:
     async def proactive_turn(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         *,
         consented: bool,
         now: datetime | None = None,
         seed: int | None = None,
     ) -> ProactiveResult:
-        """条件を満たし、話題があれば、キャラクタから話しかける。話しかけたら、新しいセッションの最初のターンとして残す。
+        """条件を満たし、話題があれば、ペルソナから話しかける。話しかけたら、新しいセッションの最初のターンとして残す。
 
         `consented` は、必須の同意がそろっているか(呼び出し側が確かめる)。話しかけなかったときは、理由のコードを返す。
         """
         now = now or datetime.now(UTC)
         settings = self._settings
-        persona = await self._stores.get_character(character_id)
+        persona = await self._stores.get_persona(persona_id)
         if persona is None:
-            return ProactiveResult(False, "no_character")
+            return ProactiveResult(False, "no_persona")
         user = await self._stores.load_user_context(user_id)
-        snap = await self._stores.proactive_snapshot(user_id, character_id, now)
+        snap = await self._stores.proactive_snapshot(user_id, persona_id, now)
         traits = traits_of(persona)
         relationship = snap.relationship if snap.relationship is not None else persona.initial_relationship
         facts = proactive_policy.ProactiveFacts(
@@ -1472,7 +1472,7 @@ class Engine:
         if seed is None:
             seed = random.SystemRandom().randrange(2**31)
         retrieval = await self._memory.proactive_topic(
-            user_id, character_id, now, seed,
+            user_id, persona_id, now, seed,
             timezone=snap.timezone, under_18=user.is_under_18, general=decision.general_topics,
         )  # fmt: skip
         if retrieval is None:
@@ -1500,7 +1500,7 @@ class Engine:
                 break
             findings.extend(issues)
         if findings:
-            await self._stores.record_security_events(user_id, character_id, None, None, findings, now)
+            await self._stores.record_security_events(user_id, persona_id, None, None, findings, now)
         if text is None or draft is None:
             return ProactiveResult(False, "blocked")  # 定型の文面に置き換えず、話しかけない
 
@@ -1508,7 +1508,7 @@ class Engine:
         used = used or [*retrieval.offers, *retrieval.items]  # 候補は1つだけ(使ったものとして扱う)
         record = TurnRecord(
             turn_id=str(uuid.uuid4()), session_id=uuid.uuid4(), ts=now, user_input="", draft_text=text,
-            filtered_text=text, response_mode="proactive", filter_mode="off", character_version=persona.version,
+            filtered_text=text, response_mode="proactive", filter_mode="off", persona_version=persona.version,
             used_memory_ids=[str(retrieval.items[h].memory.memory_id) for h in used if h in retrieval.items],
             relationship_value=round(relationship, 4), reply_text=text, gate_seed=seed,
             plan_json={"proactive": {"topic_kind": topic_kind, "general": decision.general_topics}},
@@ -1516,17 +1516,17 @@ class Engine:
             reply_prompt_version=f"{draft.prompt_version}+{draft_prompt.PROACTIVE_VERSION}",
         )  # fmt: skip
         wait_until = now + timedelta(hours=settings.proactive_reply_window_hours)
-        saved = await self._stores.record_proactive(user_id, character_id, record, now, wait_until)
+        saved = await self._stores.record_proactive(user_id, persona_id, record, now, wait_until)
         try:
             await self._memory.record_usage(
-                user_id, character_id, saved.session_id, saved.turn_id, saved.turn_no, retrieval, used, now, snap.timezone
+                user_id, persona_id, saved.session_id, saved.turn_id, saved.turn_no, retrieval, used, now, snap.timezone
             )
         except Exception as exc:  # noqa: BLE001 - 持ち出しの記録に失敗しても、発話は取り消さない
             logger.warning("自発発話の話題の記録に失敗しました: %s", type(exc).__name__)
         return ProactiveResult(True, "ok", text, saved.session_id, saved.turn_no, topic_kind)
 
     async def current_conversation(
-        self, user_id: uuid.UUID, character_id: str, now: datetime | None = None
+        self, user_id: uuid.UUID, persona_id: str, now: datetime | None = None
     ) -> dict[str, Any] | None:
         """これまでの会話(直近のターン。終わった会話も含む)。画面を開いたときに、続きとして表示するため。
 
@@ -1537,11 +1537,11 @@ class Engine:
         本人の会話だけ(user_id はトークンから決める)。
         """
         now = now or datetime.now(UTC)
-        turns = await self._stores.latest_turns(user_id, character_id, self._settings.conversation_restore_turns)
+        turns = await self._stores.latest_turns(user_id, persona_id, self._settings.conversation_restore_turns)
         if not turns:
             return None
         current: str | None = None
-        session_id = await self._stores.current_session_id(user_id, character_id)
+        session_id = await self._stores.current_session_id(user_id, persona_id)
         own = [t for t in turns if session_id is not None and str(t.get("session_id")) == str(session_id)]
         if own:
             last = own[-1].get("ts")
@@ -1563,19 +1563,19 @@ class Engine:
             ],
         }  # fmt: skip
 
-    async def unseen_proactive(self, user_id: uuid.UUID, characters: list[Persona]) -> list[dict[str, Any]]:
-        """まだ表示していない自発発話(キャラクタごとに最後の1件)。画面を開いたときに表示する。"""
+    async def unseen_proactive(self, user_id: uuid.UUID, personas: list[Persona]) -> list[dict[str, Any]]:
+        """まだ表示していない自発発話(ペルソナごとに最後の1件)。画面を開いたときに表示する。"""
         found = []
-        for persona in characters:
-            message = await self._stores.unseen_proactive(user_id, persona.character_id)
+        for persona in personas:
+            message = await self._stores.unseen_proactive(user_id, persona.persona_id)
             if message is not None and message.get("text"):
-                found.append({"character_id": persona.character_id, "name": persona.name, **message})
+                found.append({"persona_id": persona.persona_id, "name": persona.name, **message})
         return found
 
     async def mark_proactive_seen(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, now: datetime | None = None
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, now: datetime | None = None
     ) -> bool:
-        return await self._stores.mark_proactive_seen(user_id, character_id, session_id, now or datetime.now(UTC))
+        return await self._stores.mark_proactive_seen(user_id, persona_id, session_id, now or datetime.now(UTC))
 
     # ------------------------------------------------------------------
     # セッション、関係値、設定
@@ -1584,20 +1584,20 @@ class Engine:
     async def close_session(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         reason: str = "user_exit",
         use_memory: bool = True,
         now: datetime | None = None,
     ) -> bool:
         """セッションを終了し、会話から短期記憶を書く(CLI の `/exit`。§9.4.1)。`now` は、テスト用(省略時は現在時刻)。"""
         now = now or datetime.now(UTC)
-        session_id = await self._stores.current_session_id(user_id, character_id)
-        closed = await self._stores.close_session(user_id, character_id, reason, now)
+        session_id = await self._stores.current_session_id(user_id, persona_id)
+        closed = await self._stores.close_session(user_id, persona_id, reason, now)
         if closed and session_id is not None and self._memory is not None and use_memory:
-            persona = await self._stores.get_character(character_id)
+            persona = await self._stores.get_persona(persona_id)
             if persona is not None:
                 timezone = (
-                    await self._stores.load_turn_state(user_id, character_id, session_id, 0.0)
+                    await self._stores.load_turn_state(user_id, persona_id, session_id, 0.0)
                 ).timezone
                 await self._write_memories(user_id, persona, session_id, now, timezone)
         return closed
@@ -1610,7 +1610,7 @@ class Engine:
             return 0
         try:
             return await self._memory.write_session(
-                user_id, persona.character_id, persona, session_id, now, timezone
+                user_id, persona.persona_id, persona, session_id, now, timezone
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("短期記憶の書き込みに失敗しました: %s", type(exc).__name__)
@@ -1630,21 +1630,21 @@ class Engine:
     def memory(self) -> MemoryManager | None:
         return self._memory
 
-    async def relationship(self, user_id: uuid.UUID, character_id: str) -> dict[str, Any]:
+    async def relationship(self, user_id: uuid.UUID, persona_id: str) -> dict[str, Any]:
         """現在の関係性の概要(§10.3 の `/relation show`)。"""
-        persona = await self._require_character(character_id)
+        persona = await self._require_persona(persona_id)
         state = await self._stores.load_turn_state(
-            user_id, character_id, uuid.UUID(int=0), persona.initial_relationship
+            user_id, persona_id, uuid.UUID(int=0), persona.initial_relationship
         )
         return self._relationship_view(persona, state.relationship)
 
-    async def set_relationship(self, user_id: uuid.UUID, character_id: str, value: float) -> dict[str, Any]:
+    async def set_relationship(self, user_id: uuid.UUID, persona_id: str, value: float) -> dict[str, Any]:
         """関係値を設定する(テスト・調整用。§10.3 の `/relation set`)。"""
         if not rel.R_MIN <= value <= rel.R_MAX:
             raise EngineError("invalid_value", "関係値は -20〜+20 で指定してください。")
-        persona = await self._require_character(character_id)
+        persona = await self._require_persona(persona_id)
         value = await self._stores.set_relationship(
-            user_id, character_id, value, "debug_set", datetime.now(UTC)
+            user_id, persona_id, value, "debug_set", datetime.now(UTC)
         )
         return self._relationship_view(persona, value)
 
@@ -1685,10 +1685,10 @@ class Engine:
             "proactive_enabled": user.proactive_enabled,
         }
 
-    async def _require_character(self, character_id: str) -> Persona:
-        persona = await self._stores.get_character(character_id)
+    async def _require_persona(self, persona_id: str) -> Persona:
+        persona = await self._stores.get_persona(persona_id)
         if persona is None:
-            raise EngineError("character_not_found", "指定されたキャラクタが見つかりません。")
+            raise EngineError("persona_not_found", "指定されたペルソナが見つかりません。")
         return persona
 
     def _relationship_view(self, persona: Persona, value: float) -> dict[str, Any]:

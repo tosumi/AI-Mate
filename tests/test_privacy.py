@@ -116,7 +116,7 @@ def test_banchi_masking_is_strict_and_can_be_turned_off():
 @pytest.fixture
 def env():
     llm, stores, mstore = MockLLMClient(), InMemoryStores(), InMemoryMemoryStore()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
     manager = MemoryManager(mstore, llm, EngineSettings(), log=stores)
     store = InMemoryAccountStore(stores, mstore)
     return Engine(llm, stores, EngineSettings(), manager), stores, mstore, llm, store, AccountOps(store)
@@ -133,7 +133,7 @@ async def test_contacts_never_reach_the_model_the_log_or_memory(env):
 
     llm.estimate_emotion = spy
     turn = TurnInput(
-        channel="cli", character_id="char_1",
+        channel="cli", persona_id="char_1",
         text="私の電話番号は090-1234-5678、メールは a@example.com、住所は渋谷区桜丘町1-2-3だから覚えておいて",
     )  # fmt: skip
     result = await engine.handle_turn(USER, turn, NOW)
@@ -146,7 +146,7 @@ async def test_contacts_never_reach_the_model_the_log_or_memory(env):
     assert memories and all("090" not in m.summary and "example.com" not in m.summary for m in memories)
 
     off = Engine(llm, stores, EngineSettings(pii_mask_contacts=False), None)
-    await off.handle_turn(uuid.uuid4(), TurnInput(channel="cli", character_id="char_1", text="番号は090-1234-5678"), NOW)
+    await off.handle_turn(uuid.uuid4(), TurnInput(channel="cli", persona_id="char_1", text="番号は090-1234-5678"), NOW)
     assert seen[-1] == "番号は090-1234-5678"
 
 
@@ -161,11 +161,11 @@ async def test_response_report_is_recorded_exported_and_deleted(env):
     assert error.value.code == "invalid_value"
     (report,) = store.reports
     # 会話の本文は、持たない(どのターンか、理由の種類、本人のメモだけ)
-    assert set(report) == {"id", "user_id", "character_id", "ts", "reason", "note", "session_id", "turn_no"}
+    assert set(report) == {"id", "user_id", "persona_id", "ts", "reason", "note", "session_id", "turn_no"}
     assert (report["reason"], report["note"], report["turn_no"]) == ("harmful", "危ないことを勧められた", 3)
     assert len((await ops.report(USER, "char_1", "other", "x" * 900))["id"]) == 36 and len(store.reports[1]["note"]) == 500
 
-    exported = (await ops.export(USER))["characters"]["char_1"]
+    exported = (await ops.export(USER))["personas"]["char_1"]
     assert [r["reason"] for r in exported["reports"]] == ["harmful", "other"]
     assert "security_events" in exported and all("user_id" not in r for r in exported["reports"])
 

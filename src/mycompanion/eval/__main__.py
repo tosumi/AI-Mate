@@ -7,7 +7,7 @@
     uv run python -m mycompanion.eval turn --combos gpt-6-1-sol:gpt-6-1-sol,gpt-6-1-sol:gpt-5-4-mini --runs 2
         # 1ターンの遅延と、感情フィルタの働き(下書き:フィルタ のデプロイの組み合わせ。§15.1 の M6-6)
     uv run python -m mycompanion.eval ratings --since 2026-11-01
-        # 人間評価の集計(作り方・モデル・プロンプトの版・キャラクタの版ごとの件数と平均。§14、§15.1 の M6-7)
+        # 人間評価の集計(作り方・モデル・プロンプトの版・ペルソナの版ごとの件数と平均。§14、§15.1 の M6-7)
     uv run python -m mycompanion.eval ratings --since 2026-11-01 --save "2026-11 v1.0 前"
         # 集計の結果を保存する(評価者がアカウントを削除しても、版ごとの比較に使える)
     uv run python -m mycompanion.eval ratings --history   # 保存した集計を、期間ごとに並べる
@@ -44,9 +44,9 @@ DRAFT_INPUTS = [
     "なんか眠れなくてさ。",
 ]
 
-# 比較用のキャラクタ(本体仕様書 付録C のサンプル「ミナト」)
+# 比較用のペルソナ(本体仕様書 付録C のサンプル「ミナト」)
 DRAFT_PERSONA = Persona(
-    character_id="sample_kuchibeta",
+    persona_id="sample_kuchibeta",
     name="ミナト",
     persona_prompt=(
         "感受性が強く、相手の気持ちをよく感じ取るが、それを言葉にするのが苦手。"
@@ -122,7 +122,7 @@ async def run_draft(args: argparse.Namespace) -> int:
 
     # 評価者に見せる資料では、モデル名を伏せ、入力ごとに並び順を変える
     rng = random.Random(args.seed)
-    lines = [f"# 下書きの比較(キャラクタ: {DRAFT_PERSONA.name})", "", "各入力について、キャラクタらしさと自然さで順位をつけてください。", ""]
+    lines = [f"# 下書きの比較(ペルソナ: {DRAFT_PERSONA.name})", "", "各入力について、ペルソナらしさと自然さで順位をつけてください。", ""]
     answers = ["# 対応表(評価が終わるまで見ない)", ""]
     for index, text in enumerate(DRAFT_INPUTS, start=1):
         order = deployments[:]
@@ -169,7 +169,7 @@ async def run_turn(args: argparse.Namespace) -> int:
     personas = turn_eval.load_personas()
     if args.personas:
         wanted = {p.strip() for p in args.personas.split(",")}
-        personas = [p for p in personas if p.character_id in wanted]
+        personas = [p for p in personas if p.persona_id in wanted]
     results: dict[str, list[turn_eval.TurnSample]] = {}
     for combo in combos:
         draft, flt = combo.split(":")
@@ -239,7 +239,7 @@ async def run_ratings(args: argparse.Namespace) -> int:
 def render_snapshots(snapshots: list[dict[str, object]]) -> list[str]:
     """保存した集計を、期間ごとに並べる(版が上がったときの比較)。"""
     lines = [
-        "| 保存した集計 | 期間 | キャラクタ(版) | 作り方 | 生成のモデル | プロンプトの版 | 応答モード | 評価者 | 件数 | 総合 | キャラクタらしさ | 自然さ | 気持ちへの合い方 | 低い評価(≦2) |",
+        "| 保存した集計 | 期間 | ペルソナ(版) | 作り方 | 生成のモデル | プロンプトの版 | 応答モード | 評価者 | 件数 | 総合 | ペルソナらしさ | 自然さ | 気持ちへの合い方 | 低い評価(≦2) |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for snap in snapshots:
@@ -248,7 +248,7 @@ def render_snapshots(snapshots: list[dict[str, object]]) -> list[str]:
             means = [str(r[k]) if r.get(k) is not None else "—" for k in ("overall", "persona_fit", "naturalness", "empathy")]
             low = r.get("low") if r.get("low") is not None else "—"
             lines.append(
-                f"| {snap['label']} | {period} | {r['character_id']}(v{r['character_version']}) | {r['compose_mode']} | "
+                f"| {snap['label']} | {period} | {r['persona_id']}(v{r['persona_version']}) | {r['compose_mode']} | "
                 f"{r['reply_model']} | {r['reply_prompt_version']} | {r['response_mode']} | {r['raters']} | {r['n']} | "
                 f"{' | '.join(means)} | {low} |"
             )
@@ -260,14 +260,14 @@ def render_snapshots(snapshots: list[dict[str, object]]) -> list[str]:
 def render_ratings(rows: list[dict[str, object]], min_n: int = 1) -> list[str]:
     """集計の表。件数が `min_n` に満たない組は、平均を出さない(少数の評価で判断しないため)。"""
     lines = [
-        "| キャラクタ(版) | 作り方 | 生成のモデル | プロンプトの版 | 応答モード | 評価者 | 件数 | 総合 | キャラクタらしさ | 自然さ | 気持ちへの合い方 | 低い評価(≦2) |",
+        "| ペルソナ(版) | 作り方 | 生成のモデル | プロンプトの版 | 応答モード | 評価者 | 件数 | 総合 | ペルソナらしさ | 自然さ | 気持ちへの合い方 | 低い評価(≦2) |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         enough = int(r["n"]) >= min_n  # type: ignore[arg-type]
         means = [str(r[k]) if enough and r[k] is not None else "—" for k in ("overall", "persona_fit", "naturalness", "empathy")]
         lines.append(
-            f"| {r['character_id']}(v{r['character_version']}) | {r['compose_mode']} | {r['reply_model']} | "
+            f"| {r['persona_id']}(v{r['persona_version']}) | {r['compose_mode']} | {r['reply_model']} | "
             f"{r['reply_prompt_version']} | {r['response_mode']} | {r['raters']} | {r['n']} | {' | '.join(means)} | {r['low']} |"
         )
     if not rows:
@@ -301,7 +301,7 @@ def main() -> int:
     )
     turn.add_argument("--client", choices=["mock", "azure"], default="azure")
     turn.add_argument("--runs", type=int, default=1, help="同じ入力を繰り返す回数")
-    turn.add_argument("--personas", help="使うキャラクタの ID(カンマ区切り。省略時はサンプルの全員)")
+    turn.add_argument("--personas", help="使うペルソナの ID(カンマ区切り。省略時はサンプルの全員)")
     turn.add_argument("--out", help="保存するフォルダ(既定: eval-reports)")
     turn.add_argument("--seed", type=int, default=0, help="比較の資料の並び順の乱数の種")
 

@@ -19,14 +19,14 @@ NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 @pytest.fixture
 def env():
     stores = InMemoryStores()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
-    stores.add_character(Persona(character_id="char_2", name="ソラ"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_2", name="ソラ"))
     llm = MockLLMClient()
     return Engine(llm, stores, EngineSettings()), stores, llm
 
 
-def _turn(text: str, character_id: str = "char_1") -> TurnInput:
-    return TurnInput(channel="cli", character_id=character_id, text=text)
+def _turn(text: str, persona_id: str = "char_1") -> TurnInput:
+    return TurnInput(channel="cli", persona_id=persona_id, text=text)
 
 
 async def test_turn_returns_draft_and_records(env):
@@ -56,13 +56,13 @@ async def test_history_is_passed_and_turn_numbers_increase(env):
     assert [role for role, _ in history] == ["user", "assistant", "user", "assistant"]
 
 
-async def test_sessions_and_logs_are_separated_by_user_and_character(env):
+async def test_sessions_and_logs_are_separated_by_user_and_persona(env):
     engine, stores, _ = env
     a1 = await engine.handle_turn(USER_A, _turn("Aの1"), NOW)
     a2 = await engine.handle_turn(USER_A, _turn("Aの2", "char_2"), NOW)
     b1 = await engine.handle_turn(USER_B, _turn("Bの1"), NOW)
     assert len({a1.session_id, a2.session_id, b1.session_id}) == 3
-    # 別のキャラクタ・別のユーザーの履歴は、下書きに渡らない
+    # 別のペルソナ・別のユーザーの履歴は、下書きに渡らない
     assert await stores.recent_turns(USER_A, "char_2", a1.session_id, 10) == []
     assert await stores.recent_turns(USER_B, "char_1", a1.session_id, 10) == []
     assert [t.user_input for t in stores.turns[(USER_A, "char_1")]] == ["Aの1"]
@@ -80,11 +80,11 @@ async def test_invalid_input_is_rejected(env, text, code):
     assert stores.turns == {}
 
 
-async def test_unknown_character(env):
+async def test_unknown_persona(env):
     engine, _, _ = env
     with pytest.raises(EngineError) as info:
         await engine.handle_turn(USER_A, _turn("やあ", "char_x"), NOW)
-    assert info.value.code == "character_not_found"
+    assert info.value.code == "persona_not_found"
 
 
 async def test_emotion_failure_does_not_stop_the_reply(env):
@@ -110,7 +110,7 @@ async def test_draft_failure_is_reported_without_recording(env):
 async def test_crisis_signal_updates_only_minimal_safety_state(env):
     engine, stores, _ = env
     await engine.handle_turn(USER_A, _turn("もう消えたい"), NOW)
-    # 持つのは、時刻と免除の期限だけ(どのキャラクタで検出したかは持たない。§4.2)
+    # 持つのは、時刻と免除の期限だけ(どのペルソナで検出したかは持たない。§4.2)
     assert stores.safety == {USER_A: (NOW, NOW + timedelta(hours=72))}
     assert "crisis_signal" in stores.turns[(USER_A, "char_1")][0].safety_flags
     # 危機の兆候があっても、遮断せずに応答する(§13.5)

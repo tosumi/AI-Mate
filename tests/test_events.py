@@ -59,7 +59,7 @@ def test_catalog_is_closed_and_excludes_unsafe_triggers():
     # 不作為・利用量・別れ・人格への要求などは、語彙にない(トリガーにできない)
     for forbidden in ("farewell", "absence", "no_reply", "usage", "persona_request", "cooldown", "silence"):
         assert forbidden not in ev.EVENT_CATALOG
-    assert ev.EVENT_CATALOG["hostility"].requires_character_target
+    assert ev.EVENT_CATALOG["hostility"].requires_persona_target
     assert ev.EVENT_CATALOG["self_disclosure"].positive_only and ev.EVENT_CATALOG["session_gap"].max_per_day == 1
 
 
@@ -112,7 +112,7 @@ def test_distress_stops_only_negative_reactions():
     assert [h.get("suppressed_by") for h in outcome.hits if h["rule_id"] == "hurt"] == ["G4"]
 
 
-def test_hostility_needs_character_target_and_positive_only_is_enforced():
+def test_hostility_needs_persona_target_and_positive_only_is_enforced():
     elsewhere = run([HURT], ctx(act("hostility"), target="other"))
     assert elsewhere.categories == {} and elsewhere.hits[0]["suppressed_by"] == "G6" and not elsewhere.negative_act
     # 「正のみ」のトリガーに、負の方向の反応を書いても、実行時には動かない
@@ -174,7 +174,7 @@ def test_event_term_is_added_and_recovery_still_works():
     assert state.categories["joy"] < 0.01 and state.categories["trust"] == pytest.approx(0.2, abs=0.01)
 
 
-def test_anger_at_character_is_not_synced():
+def test_anger_at_persona_is_not_synced():
     temperament = Temperament.from_json({})
     user = EmotionVector()
     user.categories.update({"anger": 0.8, "disgust": 0.6, "sadness": 0.5})
@@ -198,7 +198,7 @@ def test_r9_forbids_silence_after_hostility():
 # ---------------------------------------------------------------------------
 
 MINATO = Persona(
-    character_id="char_1",
+    persona_id="char_1",
     name="ミナト",
     traits={"introversion": 1.0, "talkativeness": 0.0, "expressiveness": 0.9},
     temperament={"reactivity": 0.8, "recovery_rate": 0.2, "baseline_vad": {"a": -1.0}},
@@ -215,15 +215,15 @@ MINATO = Persona(
 @pytest.fixture
 def env():
     stores = InMemoryStores()
-    stores.add_character(MINATO)
-    stores.add_character(replace(MINATO, character_id="char_2"))
+    stores.add_persona(MINATO)
+    stores.add_persona(replace(MINATO, persona_id="char_2"))
     llm = MockLLMClient()
     return Engine(llm, stores, SETTINGS), stores, llm
 
 
-async def say(env, text: str, minute: int, character_id: str = "char_1", user=USER_A):
+async def say(env, text: str, minute: int, persona_id: str = "char_1", user=USER_A):
     engine = env[0]
-    turn = TurnInput(channel="cli", character_id=character_id, text=text)
+    turn = TurnInput(channel="cli", persona_id=persona_id, text=text)
     return await engine.handle_turn(user, turn, NOW + timedelta(minutes=minute))
 
 
@@ -239,7 +239,7 @@ async def test_gratitude_moves_companion_joy_and_is_recorded(env):
     assert result.state["plan"]["companion_expression"]["cause"] == "感謝された"
     assert "感謝された" in llm.last_filter_context.companion_expression
     assert not hasattr(llm.last_draft_context, "companion_expression")
-    # カウンタは、ユーザー × キャラクタごと。関係値・ユーザーの感情は、イベントルールでは変えない
+    # カウンタは、ユーザー × ペルソナごと。関係値・ユーザーの感情は、イベントルールでは変えない
     assert set(stores.rule_counters[(USER_A, "char_1")]) == {"thanked"}
     assert (USER_A, "char_2") not in stores.rule_counters and (USER_B, "char_1") not in stores.rule_counters
     second = await say(env, "本当にありがとう", 3)
@@ -254,7 +254,7 @@ async def test_hostility_never_gets_silence_and_does_not_blame(env):
     assert result.state["companion"]["event_effects"]["sadness"] > 0
     assert "相手を責める・謝罪を求める" in result.state["plan"]["avoid"]
     # 関係値は、§6.2 の規則だけで動く(イベントルールでは、動かない)
-    assert result.state["relationship"]["reasons"] in ([], ["anger_at_character"])
+    assert result.state["relationship"]["reasons"] in ([], ["anger_at_persona"])
 
 
 async def test_events_are_not_evaluated_for_persona_requests_or_cooldown(env):
@@ -273,11 +273,11 @@ async def test_events_are_not_evaluated_for_persona_requests_or_cooldown(env):
     assert "thanked" not in stores.rule_counters.get((USER_A, "char_1"), {})
 
 
-async def test_session_gap_uses_only_this_characters_sessions(env):
+async def test_session_gap_uses_only_this_personas_sessions(env):
     engine, _, _ = env
     await say(env, "こんにちは", 0)
     await engine.close_session(USER_A, "char_1")
-    # 別のキャラクタとは、その間も話していた(それは、使わない)
+    # 別のペルソナとは、その間も話していた(それは、使わない)
     await say(env, "こんにちは", 60 * 24 * 5, "char_2")
     back = await say(env, "ひさしぶり", 60 * 24 * 10)
     assert back.state["companion"]["event_effects"] == {"joy": pytest.approx(0.192)}
@@ -330,8 +330,8 @@ def test_lint_checks_event_rules():
 
 
 def test_samples_have_valid_event_rules_and_moved_gratitude_out_of_topics():
-    for character_id in ("sample_kuchibeta", "sample_kamoku", "sample_hitonatsukoi", "sample_oshaberi"):
-        report = lint(pio.load_raw(pio.persona_path(character_id)))
+    for persona_id in ("sample_kuchibeta", "sample_kamoku", "sample_hitonatsukoi", "sample_oshaberi"):
+        report = lint(pio.load_raw(pio.persona_path(persona_id)))
         assert report.ok and 3 <= len(report.definition.event_rules) <= 10
         assert any(f.code == "I04" for f in report.findings)
     minato = lint(pio.load_raw(pio.persona_path("sample_kuchibeta"))).definition

@@ -27,7 +27,7 @@ async function mockPersonas(page: Page, role: string): Promise<Recorded> {
     if (path === "/ratings") return route.fulfill(json({ since: "2026-11-01T00:00:00+00:00", min_n: 5, rows: [] }));
     if (path === "/personas") {
       return route.fulfill(json({
-        characters: [{ character_id: "my_char", name: "ミオ", versions: [
+        personas: [{ persona_id: "my_char", name: "ミオ", versions: [
           { version: 2, version_label: "1.1.0", status: "published", created_at: "2026-11-25T01:00:00+00:00" },
           { version: 1, version_label: "1.0.0", status: "deprecated", created_at: "2026-11-24T01:00:00+00:00" },
         ] }],
@@ -37,13 +37,13 @@ async function mockPersonas(page: Page, role: string): Promise<Recorded> {
     if (path === "/personas/submissions" && request.method() === "GET") {
       const status = url.searchParams.get("status");
       return route.fulfill(json({ submissions: status === "pending" && pending ? [{
-        submission_id: SUB, character_id: "my_char", version_label: "1.2.0", name: "ミオ", submitted_by: "oid-designer-123",
+        submission_id: SUB, persona_id: "my_char", version_label: "1.2.0", name: "ミオ", submitted_by: "oid-designer-123",
         submitted_at: "2026-11-25T02:00:00+00:00", status: "pending", decided_by: null, decided_at: null, published_version: null,
       }] : [] }));
     }
     if (path === `/personas/submissions/${SUB}`) {
       return route.fulfill(json({
-        submission_id: SUB, character_id: "my_char", version_label: "1.2.0", submitted_by: "oid-designer-123", submitted_at: "2026-11-25T02:00:00+00:00",
+        submission_id: SUB, persona_id: "my_char", version_label: "1.2.0", submitted_by: "oid-designer-123", submitted_at: "2026-11-25T02:00:00+00:00",
         status: "pending", decided_by: null, decided_at: null, published_version: null, notes: null,
         lint_json: [{ code: "W21", level: "warning", message: "頭打ちになります", path: "profile" }], simulation_summary: "mock: 20/20 合格",
         definition: { name: "ミオ", persona_prompt: "静かに寄り添う。", speech_style: "短く話す。" },
@@ -54,7 +54,7 @@ async function mockPersonas(page: Page, role: string): Promise<Recorded> {
     if (path === `/personas/submissions/${SUB}/approve`) {
       if (!body?.notes) return route.fulfill(json({ detail: "警告(W21)があるので、確認した理由のメモが必要です" }, 422));
       pending = false;
-      return route.fulfill(json({ published_version: 3, character_id: "my_char", version_label: "1.2.0" }));
+      return route.fulfill(json({ published_version: 3, persona_id: "my_char", version_label: "1.2.0" }));
     }
     if (path === "/personas/my_char/rollback") return route.fulfill(json({ published_version: 1 }));
     if (path === "/personas/yaml") return route.fulfill(json({ definition: JSON.parse(body.text) }));
@@ -107,7 +107,7 @@ test("設計者は、YAML を開いて検査し、提出し、実際のモデル
   await open(page);
   await expect(page.getByRole("button", { name: "版の一覧" })).toBeVisible();
   await page.getByRole("button", { name: "提出・試す" }).click();
-  const definition = { character_id: "my_char", name: "ミオ", version: "1.2.0" };
+  const definition = { persona_id: "my_char", name: "ミオ", version: "1.2.0" };
   await page.getByText("YAML を開く").locator("input[type=file]").setInputFiles({ name: "my_char.persona.yaml", mimeType: "text/yaml", buffer: Buffer.from(JSON.stringify(definition)) });
   await expect(page.getByText("提出できます。")).toBeVisible();
   await page.getByRole("button", { name: "レビューに提出する" }).click();
@@ -116,7 +116,7 @@ test("設計者は、YAML を開いて検査し、提出し、実際のモデル
 
   await page.getByLabel("試しの発話").fill("こんにちは");
   await page.getByRole("button", { name: "送る" }).click();
-  await expect(page.getByText("キャラクタ: こんにちは。今日はどうだった?")).toBeVisible();
+  await expect(page.getByText("ペルソナ: こんにちは。今日はどうだった?")).toBeVisible();
 
   await page.getByRole("button", { name: "レビュー", exact: true }).click();
   await page.getByRole("button", { name: "my_char 1.2.0 の提出を開く" }).click();

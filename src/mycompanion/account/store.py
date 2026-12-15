@@ -1,7 +1,7 @@
 """アカウントの保存先(メモリ上の実装と、PostgreSQL + Cosmos DB の実装)。
 
 書き出しと削除は、本人のデータに対してだけ行う。PostgreSQL では、行レベルセキュリティの下で、
-本人のキャラクタを1つずつ読む(キャラクタの一覧と、全削除は、本人に限定した専用の関数を使う。0007)。
+本人のペルソナを1つずつ読む(ペルソナの一覧と、全削除は、本人に限定した専用の関数を使う。0007)。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from mycompanion.db.cosmos import CosmosStores
+from mycompanion.db.cosmos import SCOPE_FIELD, CosmosStores
 from mycompanion.db.postgres import Database, Scope
 from mycompanion.engine.stores import InMemoryStores, UserContext
 from mycompanion.memory import okf
@@ -19,12 +19,12 @@ from mycompanion.memory.store import InMemoryMemoryStore, MemoryStore
 from mycompanion.memory.topic_store import InMemoryTopicStore, TopicStore
 
 
-async def _topic_bundle(topics: TopicStore | None, user_id: uuid.UUID, character_id: str) -> dict[str, str]:
-    """トピックの OKF バンドル(パス → 文書)。キャラクタごとに別。アーカイブ(概要)は `archive/` に入れる。"""
+async def _topic_bundle(topics: TopicStore | None, user_id: uuid.UUID, persona_id: str) -> dict[str, str]:
+    """トピックの OKF バンドル(パス → 文書)。ペルソナごとに別。アーカイブ(概要)は `archive/` に入れる。"""
     if topics is None:
         return {}
-    docs = [d for d in await topics.list(user_id, character_id) if d.status != "deprecated"]
-    archives = await topics.archives(user_id, character_id)
+    docs = [d for d in await topics.list(user_id, persona_id) if d.status != "deprecated"]
+    archives = await topics.archives(user_id, persona_id)
     if not docs and not archives:
         return {}
     files = {"index.md": okf.index_markdown(docs)}
@@ -33,7 +33,7 @@ async def _topic_bundle(topics: TopicStore | None, user_id: uuid.UUID, character
     return files
 
 
-SUMMARY_KEYS = ("character_id", "character_version", "compose_mode", "reply_model", "reply_prompt_version", "response_mode")
+SUMMARY_KEYS = ("persona_id", "persona_version", "compose_mode", "reply_model", "reply_prompt_version", "response_mode")
 SUMMARY_MEANS = ("overall", "persona_fit", "naturalness", "empathy")
 
 
@@ -65,6 +65,16 @@ def mask_small_groups(row: dict[str, Any], min_n: int) -> dict[str, Any]:
 
 def _memory_views(memories: list[Any]) -> list[dict[str, Any]]:
     return [m.view(debug=True) for m in memories if not m.is_copy]
+
+
+def snapshot_row(row: dict[str, Any]) -> dict[str, Any]:
+    """保存済みの評価の集計の1行。呼び方の統一の前に保存したもの(M11 の人間評価など)は、古い名前
+    (character_id・character_version)のまま。書き換えずに、読むときに新しい名前に直す(persona-terminology.md)。"""
+    out = dict(row)
+    for old, new in (("character_id", "persona_id"), ("character_version", "persona_version")):
+        if old in out:
+            out.setdefault(new, out.pop(old))
+    return out
 
 
 class InMemoryAccountStore:
@@ -102,11 +112,11 @@ class InMemoryAccountStore:
 
     async def delete_sensitive_memories(self, user_id: uuid.UUID, now: datetime) -> int:
         count = 0
-        for (owner, character_id), scope in list(self._memory.items.items()):
+        for (owner, persona_id), scope in list(self._memory.items.items()):
             if owner != user_id:
                 continue
             ids = [m.memory_id for m in scope.values() if m.sensitivity and m.deleted_at is None]
-            count += await self._memory.soft_delete(user_id, character_id, ids, now)
+            count += await self._memory.soft_delete(user_id, persona_id, ids, now)
         return count
 
     async def revoke(self, user_id: uuid.UUID, kind: str, now: datetime) -> int:
@@ -121,45 +131,45 @@ class InMemoryAccountStore:
         current = self._stores.user_contexts.get(user_id, UserContext())
         self._stores.user_contexts[user_id] = replace(current, is_under_18=under_18)
 
-    def _characters(self, user_id: uuid.UUID) -> list[str]:
+    def _personas(self, user_id: uuid.UUID) -> list[str]:
         keys = [*self._stores.turns, *self._stores.relationships, *self._memory.items]
-        return sorted({character for user, character in keys if user == user_id})
+        return sorted({persona for user, persona in keys if user == user_id})
 
     async def export_data(self, user_id: uuid.UUID) -> dict[str, Any]:
         context = await self._stores.load_user_context(user_id)
-        characters = {}
-        for character_id in self._characters(user_id):
-            key = (user_id, character_id)
-            characters[character_id] = {
+        personas = {}
+        for persona_id in self._personas(user_id):
+            key = (user_id, persona_id)
+            personas[persona_id] = {
                 "relationship": self._stores.relationships.get(key),
-                "memories": _memory_views(await self._memory.list(user_id, character_id)),
+                "memories": _memory_views(await self._memory.list(user_id, persona_id)),
                 "turns": [
                     {"ts": t.ts.isoformat(), "user_input": t.user_input, "reply": t.reply_text}
                     for t in self._stores.turns.get(key, [])
                 ],
-                "emotion_events": await self._stores.emotion_history(user_id, character_id),
-                "topics": await _topic_bundle(self._topics, user_id, character_id),
+                "emotion_events": await self._stores.emotion_history(user_id, persona_id),
+                "topics": await _topic_bundle(self._topics, user_id, persona_id),
                 "security_events": [
                     {k: v for k, v in e.items() if k != "user_id"}
                     for e in self._stores.security_events
-                    if e["user_id"] == user_id and e.get("character_id") == character_id
+                    if e["user_id"] == user_id and e.get("persona_id") == persona_id
                 ],
                 "reports": [
-                    {k: v for k, v in r.items() if k not in ("user_id", "character_id")}
+                    {k: v for k, v in r.items() if k not in ("user_id", "persona_id")}
                     for r in self.reports
-                    if r["user_id"] == user_id and r["character_id"] == character_id
+                    if r["user_id"] == user_id and r["persona_id"] == persona_id
                 ],
                 "ratings": [
-                    {k: v for k, v in r.items() if k not in ("user_id", "character_id")}
+                    {k: v for k, v in r.items() if k not in ("user_id", "persona_id")}
                     for r in self.ratings
-                    if r["user_id"] == user_id and r["character_id"] == character_id
+                    if r["user_id"] == user_id and r["persona_id"] == persona_id
                 ],
             }
         return {
             "settings": {"silence_enabled": context.silence_enabled, "filter_mode": context.filter_mode,
                          "is_under_18": context.is_under_18},
             "consents": list(self.granted.get(user_id, [])),
-            "characters": characters,
+            "personas": personas,
         }
 
     async def delete_all(self, user_id: uuid.UUID, now: datetime) -> dict[str, int]:
@@ -199,9 +209,9 @@ class InMemoryAccountStore:
         self.audit.append({"action": "account_deleted", "target_user_id": user_id_for_audit, "ts": now})
         return counts
 
-    async def add_report(self, user_id: uuid.UUID, character_id: str, report: dict[str, Any], now: datetime) -> str:
+    async def add_report(self, user_id: uuid.UUID, persona_id: str, report: dict[str, Any], now: datetime) -> str:
         report_id = str(uuid.uuid4())
-        self.reports.append({"id": report_id, "user_id": user_id, "character_id": character_id, "ts": now, **report})
+        self.reports.append({"id": report_id, "user_id": user_id, "persona_id": persona_id, "ts": now, **report})
         return report_id
 
     async def purge_audit_logs(self, before: datetime) -> int:
@@ -214,15 +224,15 @@ class InMemoryAccountStore:
         return sorted(set(self.pending_identity))
 
     async def upsert_rating(
-        self, user_id: uuid.UUID, character_id: str, rating: dict[str, Any], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, rating: dict[str, Any], now: datetime
     ) -> str:
-        key = (user_id, character_id, rating["session_id"], rating["turn_no"])
+        key = (user_id, persona_id, rating["session_id"], rating["turn_no"])
         for existing in self.ratings:
-            if (existing["user_id"], existing["character_id"], existing["session_id"], existing["turn_no"]) == key:
+            if (existing["user_id"], existing["persona_id"], existing["session_id"], existing["turn_no"]) == key:
                 existing.update(rating, ts=now)
                 return str(existing["id"])
         rating_id = str(uuid.uuid4())
-        self.ratings.append({"id": rating_id, "user_id": user_id, "character_id": character_id, "ts": now, **rating})
+        self.ratings.append({"id": rating_id, "user_id": user_id, "persona_id": persona_id, "ts": now, **rating})
         return rating_id
 
     async def rating_summary(self, since: datetime) -> list[dict[str, Any]]:
@@ -296,12 +306,12 @@ class PgAccountStore:
 
     async def delete_sensitive_memories(self, user_id: uuid.UUID, now: datetime) -> int:
         async with self._db.scoped_transaction(Scope(user_id)) as conn:
-            names = [r[0] for r in await (await conn.execute("SELECT character_id FROM list_my_characters()")).fetchall()]
+            names = [r[0] for r in await (await conn.execute("SELECT persona_id FROM list_my_personas()")).fetchall()]
         count = 0
-        for character_id in names:
-            memories = await self._memory.list(user_id, character_id)
+        for persona_id in names:
+            memories = await self._memory.list(user_id, persona_id)
             ids = [m.memory_id for m in memories if m.sensitivity]
-            count += await self._memory.soft_delete(user_id, character_id, ids, now)
+            count += await self._memory.soft_delete(user_id, persona_id, ids, now)
         return count
 
     async def revoke(self, user_id: uuid.UUID, kind: str, now: datetime) -> int:
@@ -329,11 +339,11 @@ class PgAccountStore:
                     (user_id,),
                 )
             ).fetchone()
-            names = [r[0] for r in await (await conn.execute("SELECT character_id FROM list_my_characters()")).fetchall()]
+            names = [r[0] for r in await (await conn.execute("SELECT persona_id FROM list_my_personas()")).fetchall()]
         keys = ("silence_enabled", "filter_mode", "silence_render", "timezone", "locale", "is_under_18")
-        characters: dict[str, Any] = {}
-        for character_id in sorted(names):
-            async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+        personas: dict[str, Any] = {}
+        for persona_id in sorted(names):
+            async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
                 relation = await (await conn.execute("SELECT value FROM relationships")).fetchone()
                 reports = await (
                     await conn.execute(
@@ -347,10 +357,10 @@ class PgAccountStore:
                         "compose_mode, reply_model, updated_at FROM response_ratings ORDER BY updated_at"
                     )
                 ).fetchall()
-            characters[character_id] = {
+            personas[persona_id] = {
                 "relationship": float(relation[0]) if relation else None,
-                "memories": _memory_views(await self._memory.list(user_id, character_id)),
-                "topics": await _topic_bundle(self._topics, user_id, character_id),
+                "memories": _memory_views(await self._memory.list(user_id, persona_id)),
+                "topics": await _topic_bundle(self._topics, user_id, persona_id),
                 "turns": [],
                 "emotion_events": [],
                 "security_events": [],
@@ -370,28 +380,28 @@ class PgAccountStore:
                     for r in ratings
                 ],
             }
-        # Cosmos DB: 本人の全項目を、キャラクタごとに振り分ける(本文は、会話の原文の保持期間のあいだだけ残っている)
+        # Cosmos DB: 本人の全項目を、ペルソナごとに振り分ける(本文は、会話の原文の保持期間のあいだだけ残っている)
         async for item in self._cosmos.turns.iter_all_for_user(user_id):
-            bucket = characters.setdefault(item.get("characterId", ""), {"turns": [], "emotion_events": []})
+            bucket = personas.setdefault(item.get(SCOPE_FIELD, ""), {"turns": [], "emotion_events": []})
             reply = item.get("reply_text") or item.get("filtered_text") or item.get("draft_text")
             bucket["turns"].append({"ts": item.get("ts"), "user_input": item.get("user_input"), "reply": reply})
         async for item in self._cosmos.emotion_events.iter_all_for_user(user_id):
-            bucket = characters.setdefault(item.get("characterId", ""), {"turns": [], "emotion_events": []})
+            bucket = personas.setdefault(item.get(SCOPE_FIELD, ""), {"turns": [], "emotion_events": []})
             bucket["emotion_events"].append(
                 {k: item.get(k) for k in ("id", "ts", "categories_json", "vad_json", "confidence", "topics_json")}
             )
         # スクリーニングの記録(種類・処置・時刻。本文は、もともと保存していない)
         async for item in self._cosmos.security_events.iter_all_for_user(user_id):
-            bucket = characters.setdefault(item.get("characterId", ""), {"turns": [], "emotion_events": []})
+            bucket = personas.setdefault(item.get(SCOPE_FIELD, ""), {"turns": [], "emotion_events": []})
             bucket.setdefault("security_events", []).append(
                 {k: item.get(k) for k in ("id", "ts", "direction", "category", "severity", "detector", "action")}
             )
-        for bucket in characters.values():
+        for bucket in personas.values():
             bucket["turns"].sort(key=lambda t: t["ts"] or "")
         return {
             "settings": dict(zip(keys, settings, strict=True)) if settings else {},
             "consents": await self.consents(user_id),
-            "characters": characters,
+            "personas": personas,
         }
 
     async def delete_all(self, user_id: uuid.UUID, now: datetime) -> dict[str, int]:
@@ -407,14 +417,14 @@ class PgAccountStore:
         counts["account"] = 1 if row and row[0] else 0
         return counts
 
-    async def add_report(self, user_id: uuid.UUID, character_id: str, report: dict[str, Any], now: datetime) -> str:
+    async def add_report(self, user_id: uuid.UUID, persona_id: str, report: dict[str, Any], now: datetime) -> str:
         report_id = uuid.uuid4()
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
             await conn.execute(
-                "INSERT INTO response_reports (report_id, user_id, character_id, session_id, turn_no, reason, note, "
+                "INSERT INTO response_reports (report_id, user_id, persona_id, session_id, turn_no, reason, note, "
                 "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (
-                    report_id, user_id, character_id, report.get("session_id"), report.get("turn_no"),
+                    report_id, user_id, persona_id, report.get("session_id"), report.get("turn_no"),
                     report["reason"], report.get("note"), now,
                 ),
             )  # fmt: skip
@@ -426,20 +436,20 @@ class PgAccountStore:
         return int(row[0]) if row else 0
 
     async def upsert_rating(
-        self, user_id: uuid.UUID, character_id: str, rating: dict[str, Any], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, rating: dict[str, Any], now: datetime
     ) -> str:
-        columns = ("overall", "persona_fit", "naturalness", "empathy", "note", "character_version",
+        columns = ("overall", "persona_fit", "naturalness", "empathy", "note", "persona_version",
                    "response_mode", "compose_mode", "reply_model", "reply_prompt_version")  # fmt: skip
         values = [rating.get(c) for c in columns]
         updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in columns)
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
             row = await (
                 await conn.execute(
-                    f"INSERT INTO response_ratings (user_id, character_id, session_id, turn_no, {', '.join(columns)}, "
+                    f"INSERT INTO response_ratings (user_id, persona_id, session_id, turn_no, {', '.join(columns)}, "
                     f"created_at, updated_at) VALUES (%s, %s, %s, %s, {', '.join(['%s'] * len(columns))}, %s, %s) "
-                    f"ON CONFLICT (user_id, character_id, session_id, turn_no) DO UPDATE SET {updates}, "
+                    f"ON CONFLICT (user_id, persona_id, session_id, turn_no) DO UPDATE SET {updates}, "
                     "updated_at = EXCLUDED.updated_at RETURNING rating_id",
-                    (user_id, character_id, rating["session_id"], rating["turn_no"], *values, now, now),
+                    (user_id, persona_id, rating["session_id"], rating["turn_no"], *values, now, now),
                 )
             ).fetchone()
         return str(row[0]) if row else ""
@@ -465,7 +475,8 @@ class PgAccountStore:
         async with self._db.pool.connection() as conn:
             rows = await (await conn.execute("SELECT * FROM list_rating_snapshots()")).fetchall()
         return [
-            {"snapshot_id": str(r[0]), "label": r[1], "since": r[2], "until": r[3], "min_n": r[4], "rows": list(r[5])}
+            {"snapshot_id": str(r[0]), "label": r[1], "since": r[2], "until": r[3], "min_n": r[4],
+             "rows": [snapshot_row(row) for row in r[5]]}
             for r in rows
         ]
 

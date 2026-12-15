@@ -22,8 +22,8 @@ describe("下書きの操作", () => {
   });
 
   it("ファイル名は ID から作る(使えない文字は _ に)", () => {
-    expect(fileName({ character_id: "my_char" })).toBe("my_char.persona.yaml");
-    expect(fileName({ character_id: "../x" })).toBe("___x.persona.yaml");
+    expect(fileName({ persona_id: "my_char" })).toBe("my_char.persona.yaml");
+    expect(fileName({ persona_id: "../x" })).toBe("___x.persona.yaml");
     expect(fileName({})).toBe("persona.persona.yaml");
   });
 });

@@ -4,6 +4,17 @@ name: ci
 on:
   push:
     branches: [main]
+    # 文書だけの変更では、CI(とそのあとの dev への配信)を動かさない(branch-strategy.md の B21)。
+    # - 変更のすべてが、次の場所の中にあるときだけ止まる。コードを1つでも含めば、いままでどおり動く。
+    # - `**.md` にはしない。src/mycompanion/account/consent.md(同意の文面)は API のコンテナに入るため。
+    # - legal/consent.md の変更も、ここでは止まる。パッケージの複製と同じかは、プルリクエストの CI で確かめる。
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "legal/**"
+      - ".claude/**"
+      - "infra/**/*.md"
+  # プルリクエストの CI は、文書だけの変更でも動かす(main へはすべてプルリクエスト。B22)
   pull_request:
 
 permissions:

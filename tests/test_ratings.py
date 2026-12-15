@@ -1,6 +1,6 @@
 """応答への評価(人間評価)のテスト(本体仕様書 §14、§15.1 の M6-7)。
 
-評価は、作り方の文脈(キャラクタの版、応答モード、作り方、生成のモデル、プロンプトの版)を、
+評価は、作り方の文脈(ペルソナの版、応答モード、作り方、生成のモデル、プロンプトの版)を、
 本人のターンの記録から写して持つ。会話の本文は持たない。集計は、件数と平均だけ。
 """
 
@@ -28,14 +28,14 @@ NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 @pytest.fixture
 def env():
     stores, mstore = InMemoryStores(), InMemoryMemoryStore()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
     engine = Engine(MockLLMClient(), stores, EngineSettings(), None)
     store = InMemoryAccountStore(stores, mstore)
     return engine, stores, store, AccountOps(store)
 
 
 async def _turn(engine, user=USER, text="今日は疲れた", compose=None, minutes=1):
-    turn = TurnInput(channel="cli", character_id="char_1", text=text)
+    turn = TurnInput(channel="cli", persona_id="char_1", text=text)
     return await engine.handle_turn(user, turn, NOW + timedelta(minutes=minutes), compose_mode=compose)
 
 
@@ -78,7 +78,7 @@ async def test_rate_validates_records_overwrites_exports_and_deletes(env):
     # 会話の本文は持たない
     assert not any(k in rating for k in ("user_input", "reply_text", "text"))
 
-    exported = (await ops.export(USER))["characters"]["char_1"]["ratings"]
+    exported = (await ops.export(USER))["personas"]["char_1"]["ratings"]
     assert [r["overall"] for r in exported] == [4] and all("user_id" not in r for r in exported)
     await ops.delete(USER)
     assert store.ratings == []
@@ -124,16 +124,16 @@ def test_api_rates_only_the_callers_own_turn():
     from tests.test_simulate import AUTH, FakeUsers, FakeVerifier
 
     stores, mstore = InMemoryStores(), InMemoryMemoryStore()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
     store = InMemoryAccountStore(stores, mstore)
     deps = AppDeps(
         verifier=FakeVerifier(), users=FakeUsers(), engine=Engine(MockLLMClient(), stores, EngineSettings()),
-        characters=stores, env_name="dev", account=AccountOps(store),
+        personas=stores, env_name="dev", account=AccountOps(store),
     )  # fmt: skip
     client = TestClient(create_app(deps))
-    turn = client.post("/v1/turns", json={"channel": "cli", "character_id": "char_1", "text": "ただいま"}, headers=AUTH)
+    turn = client.post("/v1/turns", json={"channel": "cli", "persona_id": "char_1", "text": "ただいま"}, headers=AUTH)
     data = turn.json()
-    body = {"character_id": "char_1", "session_id": data["session_id"], "turn_no": data["turn_no"], "overall": 5, "empathy": 4}
+    body = {"persona_id": "char_1", "session_id": data["session_id"], "turn_no": data["turn_no"], "overall": 5, "empathy": 4}
     done = client.post("/v1/ratings", json=body, headers=AUTH)
     assert done.status_code == 200 and done.json()["rated"]
     assert store.ratings[0]["compose_mode"] == "single"

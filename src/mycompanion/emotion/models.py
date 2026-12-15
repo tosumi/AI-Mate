@@ -61,7 +61,7 @@ class TopicTag(_Model):
 
 
 class PersonaRequest(_Model):
-    """キャラクタの接し方・性格についての要求(§8.8.1)。"""
+    """ペルソナの接し方・性格についての要求(§8.8.1)。"""
 
     kind: PersonaRequestKind = "none"
     confidence: Score = Field(default=0.0, ge=0, le=1)

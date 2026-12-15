@@ -21,7 +21,7 @@
     acts_include        この発話行為を、すべて検出する(確信度 0.6 以上)
     acts_exclude        この発話行為を、検出しない(敵意の過検知の確認など)
 
-好みカタログの照合(好き嫌いシート。§7.1 の③)。ケースの `rules` に、キャラクタが選んだ項目の ID を書く:
+好みカタログの照合(好き嫌いシート。§7.1 の③)。ケースの `rules` に、ペルソナが選んだ項目の ID を書く:
     like_fire           「好き」として発火する(関連度・極性が下限以上。慣用句・人の属性・性的や暴力の文脈でない)
     no_like             「好き」として発火しない(中立・ネガティブ・被害の文脈)
     relevant            関係すると判定する(「嫌い」は、文脈によらず発火する)
@@ -62,7 +62,7 @@ class Case:
     expect: dict[str, Any]
     tags: list[str] = field(default_factory=list)
     history: list[tuple[str, str]] = field(default_factory=list)
-    rules: list[str] = field(default_factory=list)  # 好みカタログの項目の ID(キャラクタが選んだもの)
+    rules: list[str] = field(default_factory=list)  # 好みカタログの項目の ID(ペルソナが選んだもの)
 
 
 @dataclass

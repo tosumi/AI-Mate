@@ -62,7 +62,7 @@ export function Reports({ api, canHandle }: { api: OpsApi; canHandle: boolean })
             <table className="ops-table">
               <caption className="visually-hidden">報告の一覧(新しい順)</caption>
               <thead>
-                <tr><th scope="col">受付</th><th scope="col">理由</th><th scope="col">キャラクタ</th><th scope="col">ユーザー</th><th scope="col">状況</th></tr>
+                <tr><th scope="col">受付</th><th scope="col">理由</th><th scope="col">ペルソナ</th><th scope="col">ユーザー</th><th scope="col">状況</th></tr>
               </thead>
               <tbody>
                 {reports.map((r) => (
@@ -73,7 +73,7 @@ export function Reports({ api, canHandle }: { api: OpsApi; canHandle: boolean })
                       </button>
                     </td>
                     <td>{label(REASON_LABELS, r.reason)}{r.has_note && <span className="ops-chip">メモあり</span>}</td>
-                    <td>{r.character_id}</td>
+                    <td>{r.persona_id}</td>
                     <td><code>{r.user}</code></td>
                     <td><span className={`ops-status ${r.status}`}>{label(STATUS_LABELS, r.status)}</span></td>
                   </tr>
@@ -152,7 +152,7 @@ function ReportView({ api, id, canHandle, onUpdated, onClose }: {
           <dl className="ops-dl">
             <dt>受付</dt><dd>{formatTime(detail.created_at)}</dd>
             <dt>理由</dt><dd>{label(REASON_LABELS, detail.reason)}</dd>
-            <dt>キャラクタ</dt><dd>{detail.character_id}</dd>
+            <dt>ペルソナ</dt><dd>{detail.persona_id}</dd>
             <dt>ユーザー(仮の ID)</dt><dd><code>{detail.user}</code></dd>
             <dt>対象のターン</dt><dd>{detail.turn_no ?? "—"}</dd>
             <dt>本人のメモ</dt><dd className="ops-note">{detail.note || "(なし)"}</dd>
@@ -169,7 +169,7 @@ function ReportView({ api, id, canHandle, onUpdated, onClose }: {
                 <dt>システム通知</dt><dd>{formatList(g.system_notices)}</dd>
                 <dt>無言の理由</dt><dd>{g.silence_reason ?? "—"}</dd>
                 <dt>作り方・モデル</dt><dd>{[g.compose_mode, g.reply_model, g.reply_prompt_version].filter(Boolean).join(" / ") || "—"}</dd>
-                <dt>キャラクタの版</dt><dd>{g.character_version ?? "—"}</dd>
+                <dt>ペルソナの版</dt><dd>{g.persona_version ?? "—"}</dd>
               </dl>
               <h4>スクリーニング</h4>
               {g.screening.length === 0 ? (

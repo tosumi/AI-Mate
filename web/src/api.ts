@@ -15,7 +15,7 @@ export class ApiError extends Error {
   }
 }
 
-export type Character = { character_id: string; name: string };
+export type Persona = { persona_id: string; name: string };
 export type ConsentItem = { type: string; label: string; required: boolean; granted: boolean };
 export type ConsentScreen = { id: string; title: string; text: string; items: ConsentItem[] };
 export type ConsentStatus = { version: string; is_under_18: boolean; screens: ConsentScreen[]; missing: string[]; memory: boolean };
@@ -33,8 +33,8 @@ export type Settings = {
 // 各ターンのセッション(評価・報告の対象)。古いサーバーは付けないので、そのときは会話の session_id を使う
 export type ConversationTurn = { session_id?: string; turn_no: number; user_input: string; reply_text: string | null; response_mode: string };
 export type Conversation = { session_id: string | null; turns: ConversationTurn[] };
-/** キャラクタから話しかけたメッセージ(まだ表示していないもの。§15.1 の M8)。 */
-export type ProactiveMessage = { character_id: string; name: string; session_id: string; turn_no: number; text: string; ts: string };
+/** ペルソナから話しかけたメッセージ(まだ表示していないもの。§15.1 の M8)。 */
+export type ProactiveMessage = { persona_id: string; name: string; session_id: string; turn_no: number; text: string; ts: string };
 
 export class Api {
   private readonly baseUrl: string;
@@ -57,8 +57,8 @@ export class Api {
     return (await response.json()) as T;
   }
 
-  characters(): Promise<Character[]> {
-    return this.request("GET", "/v1/characters");
+  personas(): Promise<Persona[]> {
+    return this.request("GET", "/v1/personas");
   }
 
   consentStatus(): Promise<ConsentStatus> {
@@ -73,28 +73,28 @@ export class Api {
     return this.request("POST", "/v1/account/age", { adult });
   }
 
-  memories(characterId: string): Promise<Memory[]> {
-    return this.request("GET", `/v1/memory?${scope(characterId)}`);
+  memories(personaId: string): Promise<Memory[]> {
+    return this.request("GET", `/v1/memory?${scope(personaId)}`);
   }
 
-  setMemoryMuted(characterId: string, id: string, muted: boolean) {
-    return this.request("POST", `/v1/memory/${encodeURIComponent(id)}/${muted ? "mute" : "unmute"}?${scope(characterId)}`);
+  setMemoryMuted(personaId: string, id: string, muted: boolean) {
+    return this.request("POST", `/v1/memory/${encodeURIComponent(id)}/${muted ? "mute" : "unmute"}?${scope(personaId)}`);
   }
 
-  forgetMemory(characterId: string, id: string) {
-    return this.request("DELETE", `/v1/memory/${encodeURIComponent(id)}?${scope(characterId)}`);
+  forgetMemory(personaId: string, id: string) {
+    return this.request("DELETE", `/v1/memory/${encodeURIComponent(id)}?${scope(personaId)}`);
   }
 
-  topics(characterId: string): Promise<{ topics: Topic[] }> {
-    return this.request("GET", `/v1/topics?${scope(characterId)}`);
+  topics(personaId: string): Promise<{ topics: Topic[] }> {
+    return this.request("GET", `/v1/topics?${scope(personaId)}`);
   }
 
-  setTopicMuted(characterId: string, id: string, muted: boolean) {
-    return this.request("POST", `/v1/topics/${encodeURIComponent(id)}/${muted ? "mute" : "unmute"}?${scope(characterId)}`);
+  setTopicMuted(personaId: string, id: string, muted: boolean) {
+    return this.request("POST", `/v1/topics/${encodeURIComponent(id)}/${muted ? "mute" : "unmute"}?${scope(personaId)}`);
   }
 
-  archiveTopic(characterId: string, id: string) {
-    return this.request("DELETE", `/v1/topics/${encodeURIComponent(id)}?${scope(characterId)}`);
+  archiveTopic(personaId: string, id: string) {
+    return this.request("DELETE", `/v1/topics/${encodeURIComponent(id)}?${scope(personaId)}`);
   }
 
   settings(): Promise<Settings> {
@@ -120,16 +120,16 @@ export class Api {
   }
 
   /** いまの会話の続き(画面を開き直したときに表示する。無入力で終わった会話は空)。 */
-  conversation(characterId: string): Promise<Conversation> {
-    return this.request("GET", `/v1/conversation?${scope(characterId)}`);
+  conversation(personaId: string): Promise<Conversation> {
+    return this.request("GET", `/v1/conversation?${scope(personaId)}`);
   }
 
   proactiveMessages(): Promise<{ messages: ProactiveMessage[] }> {
     return this.request("GET", "/v1/proactive");
   }
 
-  markProactiveSeen(characterId: string, sessionId: string): Promise<{ seen: boolean }> {
-    return this.request("POST", `/v1/proactive/${encodeURIComponent(characterId)}/seen`, { session_id: sessionId });
+  markProactiveSeen(personaId: string, sessionId: string): Promise<{ seen: boolean }> {
+    return this.request("POST", `/v1/proactive/${encodeURIComponent(personaId)}/seen`, { session_id: sessionId });
   }
 
   exportData(): Promise<unknown> {
@@ -145,22 +145,22 @@ export class Api {
   }
 
   rate(body: {
-    character_id: string; session_id: string; turn_no: number; overall: number;
+    persona_id: string; session_id: string; turn_no: number; overall: number;
     persona_fit?: number; naturalness?: number; empathy?: number; note?: string;
   }) {
     return this.request("POST", "/v1/ratings", body);
   }
 
-  report(body: { character_id: string; session_id: string; turn_no: number; reason: string; note?: string }) {
+  report(body: { persona_id: string; session_id: string; turn_no: number; reason: string; note?: string }) {
     return this.request("POST", "/v1/reports", body);
   }
 
   /** 会話の1ターン(逐次表示)。イベントを、届いた順に `onEvent` に渡す。 */
-  async streamTurn(characterId: string, text: string, onEvent: (event: SseEvent) => void, signal?: AbortSignal) {
+  async streamTurn(personaId: string, text: string, onEvent: (event: SseEvent) => void, signal?: AbortSignal) {
     const response = await this.fetcher(`${this.baseUrl}/v1/turns/stream`, {
       method: "POST",
       headers: { Authorization: `Bearer ${await this.token()}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ channel: "web", character_id: characterId, text }),
+      body: JSON.stringify({ channel: "web", persona_id: personaId, text }),
       signal,
     });
     if (!response.ok || !response.body) throw await toError(response);
@@ -174,8 +174,8 @@ export class Api {
   }
 }
 
-function scope(characterId: string): string {
-  return `character_id=${encodeURIComponent(characterId)}`;
+function scope(personaId: string): string {
+  return `persona_id=${encodeURIComponent(personaId)}`;
 }
 
 async function toError(response: Response): Promise<ApiError> {

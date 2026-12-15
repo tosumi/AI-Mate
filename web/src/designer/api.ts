@@ -28,7 +28,7 @@ export type Choices = {
   profiles: ProfileInfo[];
   emotions: string[];
   likes_catalog: { version: number; categories: { id: string; label: string }[]; items: CatalogItem[] };
-  event_triggers: { name: string; kind: string; label: string; positive_only: boolean; requires_character_target: boolean }[];
+  event_triggers: { name: string; kind: string; label: string; positive_only: boolean; requires_persona_target: boolean }[];
 };
 export type QuizQuestion = { id: string; axis: string; text: string };
 export type Quiz = { bank_version: number; preamble: string; disclaimer: string; main: QuizQuestion[]; tiebreak: Record<string, QuizQuestion[]> };
@@ -91,15 +91,15 @@ export class DesignerApi {
     return this.request("GET", "/choices");
   }
 
-  samples(): Promise<{ samples: { character_id: string; name: string }[] }> {
+  samples(): Promise<{ samples: { persona_id: string; name: string }[] }> {
     return this.request("GET", "/samples");
   }
 
-  sample(id: string): Promise<{ character_id: string; read_only: boolean; definition: Definition; yaml: string }> {
+  sample(id: string): Promise<{ persona_id: string; read_only: boolean; definition: Definition; yaml: string }> {
     return this.request("GET", `/samples/${encodeURIComponent(id)}`);
   }
 
-  create(body: { character_id: string; name: string; type_id: string; profile: string | null }): Promise<{ definition: Definition }> {
+  create(body: { persona_id: string; name: string; type_id: string; profile: string | null }): Promise<{ definition: Definition }> {
     return this.request("POST", "/new", body);
   }
 
@@ -124,7 +124,7 @@ export class DesignerApi {
   }
 
   /** ウィザード: 次の質問か、組み立てた定義(finish = 残りを既定の回答にする)。状態は持たない。 */
-  wizard(body: { character_id: string; name: string; answers: Record<string, WizardAnswer>; finish?: boolean }): Promise<WizardStep> {
+  wizard(body: { persona_id: string; name: string; answers: Record<string, WizardAnswer>; finish?: boolean }): Promise<WizardStep> {
     return this.request("POST", "/wizard", body);
   }
 

@@ -5,11 +5,11 @@
 - 公開済みの版は、不変。変更は、新しい版として作る。
 - 公開には、①lint にエラーがない、②標準シナリオと専用シナリオが合格、③警告があればレビューのメモ、
   ④恋愛・依存などに関わる警告(W04〜W06)があれば、設計者とは別のレビュー担当者、が必要(§12.4)。
-- 承認の記録(レビュー担当者、日時、メモ、lint の結果)は、`character_reviews` に保存する。
+- 承認の記録(レビュー担当者、日時、メモ、lint の結果)は、`persona_reviews` に保存する。
 - ロールバックは、指定の版より新しい版を非推奨にして、指定の版を公開状態に戻す。
-  関係値・記憶などのユーザーの状態は、キャラクタの ID に紐づくので、そのまま引き継がれる。
+  関係値・記憶などのユーザーの状態は、ペルソナの ID に紐づくので、そのまま引き継がれる。
 
-DB の操作は、テーブルの所有者(管理者ロール)の接続で行う(アプリのロールは、キャラクタ定義を変更できない)。
+DB の操作は、テーブルの所有者(管理者ロール)の接続で行う(アプリのロールは、ペルソナ定義を変更できない)。
 """
 
 from __future__ import annotations
@@ -93,11 +93,11 @@ class VersionInfo:
     created_at: datetime | None
 
 
-def versions(conn: psycopg.Connection, character_id: str) -> list[VersionInfo]:
+def versions(conn: psycopg.Connection, persona_id: str) -> list[VersionInfo]:
     rows = conn.execute(
-        "SELECT version, coalesce(version_label, ''), status, created_at FROM characters "
-        "WHERE character_id = %s ORDER BY version",
-        (character_id,),
+        "SELECT version, coalesce(version_label, ''), status, created_at FROM personas "
+        "WHERE persona_id = %s ORDER BY version",
+        (persona_id,),
     ).fetchall()
     return [VersionInfo(int(r[0]), r[1], r[2], r[3]) for r in rows]
 
@@ -113,26 +113,26 @@ def publish(
 ) -> VersionInfo:
     """新しい版として公開する。以前の公開版は、行として残る(不変)。"""
     wanted = parse_version(label)
-    existing = versions(conn, definition.character_id)
+    existing = versions(conn, definition.persona_id)
     published = [parse_version(v.label) for v in existing if v.status in ("published", "deprecated") and v.label]
     if published and wanted <= max(published):
         newest = ".".join(str(n) for n in max(published))
         raise PublishError(f"バージョンは、これまでの公開版({newest})より大きくしてください")
     number = max((v.version for v in existing), default=0) + 1
 
-    row = persona_io.to_character_row(definition)
+    row = persona_io.to_persona_row(definition)
     values: dict[str, Any] = {k: Jsonb(v) if k in _JSON_COLUMNS else v for k, v in row.items()}
     values |= {"version": number, "version_label": label, "status": "published"}
     columns = list(values)
     conn.execute(
-        f"INSERT INTO characters ({', '.join(columns)}) VALUES ({', '.join('%(' + c + ')s' for c in columns)})",
+        f"INSERT INTO personas ({', '.join(columns)}) VALUES ({', '.join('%(' + c + ')s' for c in columns)})",
         values,
     )
     conn.execute(
-        "INSERT INTO character_reviews (character_id, version, reviewer, reviewed_at, lint_report_json, "
+        "INSERT INTO persona_reviews (persona_id, version, reviewer, reviewed_at, lint_report_json, "
         "simulation_report_ref, notes, decision) VALUES (%s, %s, %s, %s, %s, %s, %s, 'approved')",
         (
-            definition.character_id,
+            definition.persona_id,
             number,
             reviewer,
             datetime.now(UTC),
@@ -144,49 +144,49 @@ def publish(
     return VersionInfo(number, label, "published", None)
 
 
-def rollback(conn: psycopg.Connection, character_id: str, label: str) -> VersionInfo:
+def rollback(conn: psycopg.Connection, persona_id: str, label: str) -> VersionInfo:
     """指定の版に戻す。それより新しい版は、非推奨にする(行は残す)。"""
     parse_version(label)
-    existing = versions(conn, character_id)
+    existing = versions(conn, persona_id)
     target = next((v for v in existing if v.label == label and v.status in ("published", "deprecated")), None)
     if target is None:
-        raise PublishError(f"公開されたことのある版が見つかりません: {character_id} {label}")
+        raise PublishError(f"公開されたことのある版が見つかりません: {persona_id} {label}")
     conn.execute(
-        "UPDATE characters SET status = 'deprecated' WHERE character_id = %s AND version > %s AND status = 'published'",
-        (character_id, target.version),
+        "UPDATE personas SET status = 'deprecated' WHERE persona_id = %s AND version > %s AND status = 'published'",
+        (persona_id, target.version),
     )
     conn.execute(
-        "UPDATE characters SET status = 'published' WHERE character_id = %s AND version = %s",
-        (character_id, target.version),
+        "UPDATE personas SET status = 'published' WHERE persona_id = %s AND version = %s",
+        (persona_id, target.version),
     )
     conn.execute(
-        "INSERT INTO character_reviews (character_id, version, reviewed_at, decision) VALUES (%s, %s, %s, 'rollback')",
-        (character_id, target.version, datetime.now(UTC)),
+        "INSERT INTO persona_reviews (persona_id, version, reviewed_at, decision) VALUES (%s, %s, %s, 'rollback')",
+        (persona_id, target.version, datetime.now(UTC)),
     )
     return VersionInfo(target.version, label, "published", target.created_at)
 
 
-def deprecate(conn: psycopg.Connection, character_id: str) -> int:
+def deprecate(conn: psycopg.Connection, persona_id: str) -> int:
     """公開中の版を、すべて非推奨にする。会話では、使えなくなる。"""
     cursor = conn.execute(
-        "UPDATE characters SET status = 'deprecated' WHERE character_id = %s AND status = 'published'",
-        (character_id,),
+        "UPDATE personas SET status = 'deprecated' WHERE persona_id = %s AND status = 'published'",
+        (persona_id,),
     )
     return cursor.rowcount
 
 
-def diff(conn: psycopg.Connection, character_id: str, first: str, second: str) -> list[tuple[str, Any, Any]]:
+def diff(conn: psycopg.Connection, persona_id: str, first: str, second: str) -> list[tuple[str, Any, Any]]:
     """2つの版の差分(項目, 前の値, 後の値)。JSON の列は、キーごとに比べる。"""
     columns = (*_TEXT_COLUMNS, *_JSON_COLUMNS)
     rows = {}
     for label in (first, second):
         row = conn.execute(
-            f"SELECT {', '.join(columns)} FROM characters WHERE character_id = %s AND version_label = %s "
+            f"SELECT {', '.join(columns)} FROM personas WHERE persona_id = %s AND version_label = %s "
             "ORDER BY version DESC LIMIT 1",
-            (character_id, label),
+            (persona_id, label),
         ).fetchone()
         if row is None:
-            raise PublishError(f"版が見つかりません: {character_id} {label}")
+            raise PublishError(f"版が見つかりません: {persona_id} {label}")
         rows[label] = dict(zip(columns, row, strict=True))
     return diff_rows(rows[first], rows[second])
 

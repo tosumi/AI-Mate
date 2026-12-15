@@ -26,7 +26,7 @@ from mycompanion.memory.service import MemoryManager
 
 pytestmark = pytest.mark.azure
 
-CHARACTER = "sample_hitonatsukoi"
+PERSONA = "sample_hitonatsukoi"
 OTHER = "sample_kamoku"
 
 
@@ -60,8 +60,8 @@ async def env():
         await database.close()
 
 
-def _turn(text: str, character_id: str = CHARACTER) -> TurnInput:
-    return TurnInput(channel="cli", character_id=character_id, text=text)
+def _turn(text: str, persona_id: str = PERSONA) -> TurnInput:
+    return TurnInput(channel="cli", persona_id=persona_id, text=text)
 
 
 async def test_store_roundtrip_search_and_isolation(env):
@@ -78,32 +78,32 @@ async def test_store_roundtrip_search_and_isolation(env):
         for text, vector in zip(texts, vectors[:2], strict=True)
     ]
     for memory in memories:
-        await mstore.add(user_id, CHARACTER, memory)
+        await mstore.add(user_id, PERSONA, memory)
 
-    loaded = await mstore.get(user_id, CHARACTER, memories[0].memory_id)
+    loaded = await mstore.get(user_id, PERSONA, memories[0].memory_id)
     assert loaded.summary == texts[0] and loaded.topics == ["猫"] and len(loaded.embedding) == 1536
     assert loaded.emotion_vad["valence"] == 0.4 and loaded.source_day == date(2026, 11, 10)
 
-    found = await mstore.candidates(user_id, CHARACTER, vectors[2], "medium", 5)
+    found = await mstore.candidates(user_id, PERSONA, vectors[2], "medium", 5)
     assert found[0][0].memory_id == memories[0].memory_id and found[0][1] > found[1][1]
     assert found[0][1] >= scoring.MIN_SIMILARITY  # 関係のある記憶は、しきい値を超える
-    # 別のキャラクタからは、見えない。スコープなしでは、何も読めない(RLS)
+    # 別のペルソナからは、見えない。スコープなしでは、何も読めない(RLS)
     assert await mstore.candidates(user_id, OTHER, vectors[2], "medium", 5) == []
     assert await mstore.get(user_id, OTHER, memories[0].memory_id) is None
-    async with database.scoped_transaction(Scope(uuid.uuid4(), CHARACTER)) as conn:
+    async with database.scoped_transaction(Scope(uuid.uuid4(), PERSONA)) as conn:
         assert await (await conn.execute("SELECT count(*) FROM memory")).fetchone() == (0,)
 
-    await mstore.update(user_id, CHARACTER, memories[0].memory_id, muted=True, topics=["猫", "タマ"], version=2)
+    await mstore.update(user_id, PERSONA, memories[0].memory_id, muted=True, topics=["猫", "タマ"], version=2)
     event = RecallEvent(memories[0].memory_id, date(2026, 11, 16), "user", "search", 1.0, ts=now, turn_id="t9")
-    assert await mstore.add_recall(user_id, CHARACTER, event) is True
-    assert await mstore.add_recall(user_id, CHARACTER, event) is False  # 同じ日・同じ起点は1回
-    assert len(await mstore.recalls(user_id, CHARACTER, memories[0].memory_id)) == 1
+    assert await mstore.add_recall(user_id, PERSONA, event) is True
+    assert await mstore.add_recall(user_id, PERSONA, event) is False  # 同じ日・同じ起点は1回
+    assert len(await mstore.recalls(user_id, PERSONA, memories[0].memory_id)) == 1
 
     targets = [t for t in await mstore.all_scopes() if t.user_id == user_id]
-    assert [(t.character_id, t.timezone) for t in targets] == [(CHARACTER, "Asia/Tokyo")]
-    assert await mstore.soft_delete(user_id, CHARACTER, [memories[0].memory_id], now) == 1
-    assert await mstore.get(user_id, CHARACTER, memories[0].memory_id) is None
-    gone = await mstore.get(user_id, CHARACTER, memories[0].memory_id, include_deleted=True)
+    assert [(t.persona_id, t.timezone) for t in targets] == [(PERSONA, "Asia/Tokyo")]
+    assert await mstore.soft_delete(user_id, PERSONA, [memories[0].memory_id], now) == 1
+    assert await mstore.get(user_id, PERSONA, memories[0].memory_id) is None
+    gone = await mstore.get(user_id, PERSONA, memories[0].memory_id, include_deleted=True)
     assert gone.summary == "" and gone.embedding is None  # 削除した記憶の本文は、残さない
 
 
@@ -114,9 +114,9 @@ async def test_conversation_is_remembered_consolidated_and_forgotten(env):
     first = await engine.handle_turn(user_id, _turn("うちでは、タマっていう三毛猫を飼ってるんだ。もう5年になるよ"))
     await engine.handle_turn(user_id, _turn("今日はタマが、朝からずっと窓のそばで日向ぼっこしてた"))
     assert first.state["memory"]["retrieved"] == []
-    assert await engine.close_session(user_id, CHARACTER) is True
+    assert await engine.close_session(user_id, PERSONA) is True
 
-    shorts = await mstore.list(user_id, CHARACTER, tier="short")
+    shorts = await mstore.list(user_id, PERSONA, tier="short")
     assert shorts and all(m.embedding and m.source_event_ids for m in shorts)
     assert any("タマ" in m.summary or "猫" in m.summary for m in shorts)
     assert await mstore.list(user_id, OTHER) == []
@@ -126,33 +126,33 @@ async def test_conversation_is_remembered_consolidated_and_forgotten(env):
     assert again.state["memory"]["retrieved"], "前のセッションの記憶が検索されること"
     assert "タマ" in again.output.actions[-1].text
     assert again.state["memory"]["used"], "応答で使った記憶の番号が返ること"
-    # 別のキャラクタは、この記憶を知らない(§13.4.6)
+    # 別のペルソナは、この記憶を知らない(§13.4.6)
     other = await engine.handle_turn(user_id, _turn("うちの猫の名前、覚えてる?", OTHER))
     assert other.state["memory"]["retrieved"] == [] and "タマ" not in other.output.actions[-1].text
-    await engine.close_session(user_id, CHARACTER)
+    await engine.close_session(user_id, PERSONA)
     await engine.close_session(user_id, OTHER)
 
     # 日次整理: 短期 → 中期。冪等
-    runs = await ops.consolidate(user_id, CHARACTER)
+    runs = await ops.consolidate(user_id, PERSONA)
     assert [r["status"] for r in runs] == ["success"] and runs[0]["counts"]["written"] >= 1
-    assert await mstore.list(user_id, CHARACTER, tier="short") == []
-    kept = [m for t in ("medium", "long") for m in await mstore.list(user_id, CHARACTER, tier=t)]
+    assert await mstore.list(user_id, PERSONA, tier="short") == []
+    kept = [m for t in ("medium", "long") for m in await mstore.list(user_id, PERSONA, tier=t)]
     assert kept and any("タマ" in m.summary for m in kept)
-    assert await ops.consolidate(user_id, CHARACTER) == []
-    status = await ops.status(user_id, CHARACTER)
+    assert await ops.consolidate(user_id, PERSONA) == []
+    status = await ops.status(user_id, PERSONA)
     assert status["last_daily"]["status"] == "success" and status["counts"]["short"] == 0
 
     # 月次の概要(今月分を、手動で作る)
     period = scoring.local_day(datetime.now(UTC), "Asia/Tokyo").strftime("%Y-%m")
-    monthly = await ops.consolidate(user_id, CHARACTER, monthly=True, month=period)
+    monthly = await ops.consolidate(user_id, PERSONA, monthly=True, month=period)
     assert monthly[0]["status"] == "success"
-    (summary,) = await mstore.list(user_id, CHARACTER, kind="monthly_summary")
+    (summary,) = await mstore.list(user_id, PERSONA, kind="monthly_summary")
     assert summary.period == period and summary.summary
 
     # 削除: 記憶、根拠のターン、月次の概要の該当部分に伝播する
-    listed = await ops.list(user_id, CHARACTER)
+    listed = await ops.list(user_id, PERSONA)
     target = next(item for item in listed if "タマ" in item["summary"] and item["kind"] != "monthly_summary")
-    assert (await ops.forget(user_id, CHARACTER, target["id"][:8]))["deleted"] is True
-    assert all(item["id"] != target["id"] for item in await ops.list(user_id, CHARACTER))
-    emotions = await ops.emotion_list(user_id, CHARACTER, days=3)
+    assert (await ops.forget(user_id, PERSONA, target["id"][:8]))["deleted"] is True
+    assert all(item["id"] != target["id"] for item in await ops.list(user_id, PERSONA))
+    emotions = await ops.emotion_list(user_id, PERSONA, days=3)
     assert emotions["days"] and emotions["days"][0]["count"] >= 1

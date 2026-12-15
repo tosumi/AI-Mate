@@ -5,7 +5,7 @@ from mycompanion.llm.mock import MockLLMClient
 
 
 async def test_turn_eval_summarizes_and_hides_combo_names():
-    personas = [p for p in turn_eval.load_personas() if p.character_id == "sample_oshaberi"]
+    personas = [p for p in turn_eval.load_personas() if p.persona_id == "sample_oshaberi"]
     samples = await turn_eval.run_combo(MockLLMClient(), personas, runs=1, inputs=turn_eval.TURN_INPUTS[:3])
     summary = turn_eval.summarize(samples)
     assert summary["turns"] == 3 and set(summary["total_sec"]) == {"p50", "p95", "mean"}
@@ -36,14 +36,14 @@ async def test_single_compose_mode_skips_the_filter_and_passes_the_directive():
         return await filt(*args, **kwargs)
 
     llm.draft, llm.filter = spy_draft, spy_filter
-    persona = next(p for p in turn_eval.load_personas() if p.character_id == "sample_oshaberi")
+    persona = next(p for p in turn_eval.load_personas() if p.persona_id == "sample_oshaberi")
     stores = InMemoryStores()
-    stores.add_character(persona)
+    stores.add_persona(persona)
     engine = Engine(llm, stores, EngineSettings(compose_mode="single"), None)
     user = uuid.uuid4()
-    turn = TurnInput(channel="cli", character_id=persona.character_id, text="明日から旅行なんだ。すごく楽しみ!")
+    turn = TurnInput(channel="cli", persona_id=persona.persona_id, text="明日から旅行なんだ。すごく楽しみ!")
     await engine.handle_turn(user, turn, use_memory=False)
-    (record,) = stores.turns[(user, persona.character_id)]
+    (record,) = stores.turns[(user, persona.persona_id)]
     # 投機実行の下書きはなく、方針つきの1回だけ。フィルタは呼ばない
     assert len(seen) == 1 and "<directive>" in seen[0] and "戦略:" in seen[0]
     # 1回で作った応答は、最終の応答(整えた応答)として記録・表示する

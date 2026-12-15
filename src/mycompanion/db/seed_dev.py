@@ -60,25 +60,25 @@ def seed_reference_data(conn: psycopg.Connection) -> None:
 def seed_personas(conn: psycopg.Connection, root: Path | None = None) -> tuple[list[str], list[str]]:
     """ペルソナ定義を登録する。(登録した ID, エラーで登録しなかった ID)を返す。"""
     registered, rejected = [], []
-    for character_id in persona_io.list_ids(root):
-        report = lint(persona_io.load_raw(persona_io.persona_path(character_id, root)))
+    for persona_id in persona_io.list_ids(root):
+        report = lint(persona_io.load_raw(persona_io.persona_path(persona_id, root)))
         if not report.ok or report.definition is None:
-            rejected.append(character_id)
+            rejected.append(persona_id)
             continue
-        row = persona_io.to_character_row(report.definition)
+        row = persona_io.to_persona_row(report.definition)
         json_columns = [name for name in row if name.endswith("_json")]
         values = {name: Jsonb(value) if name in json_columns else value for name, value in row.items()}
         values["version"] = DEV_VERSION
         values["status"] = "published"  # dev では、検査に通ったものを公開済みとして扱う
         columns = list(values)
-        updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in columns if c not in ("character_id", "version"))
+        updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in columns if c not in ("persona_id", "version"))
         conn.execute(
-            f"INSERT INTO characters ({', '.join(columns)}) "
+            f"INSERT INTO personas ({', '.join(columns)}) "
             f"VALUES ({', '.join('%(' + c + ')s' for c in columns)}) "
-            f"ON CONFLICT (character_id, version) DO UPDATE SET {updates}",
+            f"ON CONFLICT (persona_id, version) DO UPDATE SET {updates}",
             values,
         )
-        registered.append(character_id)
+        registered.append(persona_id)
     return registered, rejected
 
 
@@ -103,10 +103,10 @@ def main() -> int:
         seed_reference_data(conn)
         print(f"登録  性格タイプ {len(ptypes.all_types())}件、質問バンク {len(quiz.QUESTIONS)}問")
         registered, rejected = seed_personas(conn)
-        for character_id in registered:
-            print(f"登録  {character_id}")
-        for character_id in rejected:
-            print(f"除外  {character_id}(検査でエラー。`companion persona validate` で確認)", file=sys.stderr)
+        for persona_id in registered:
+            print(f"登録  {persona_id}")
+        for persona_id in rejected:
+            print(f"除外  {persona_id}(検査でエラー。`companion persona validate` で確認)", file=sys.stderr)
     return 1 if rejected else 0
 
 

@@ -67,7 +67,7 @@ class YamlBody(BaseModel):
 class NewBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
+    persona_id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
     name: str = Field(min_length=1, max_length=40)
     type_id: str = Field(min_length=4, max_length=4)
     profile: str | None = None
@@ -83,7 +83,7 @@ class QuizBody(BaseModel):
 class WizardBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
+    persona_id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
     name: str = Field(min_length=1, max_length=40)
     # 質問 ID → 回答(5段階の数、選択肢の値、好き嫌いの区分 → 項目 ID)
     answers: dict[str, int | str | dict[str, str | None]] = Field(default={}, max_length=80)
@@ -94,7 +94,7 @@ class SimulateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     definition: dict[str, Any]
-    # 開始時の関係値(省略: キャラクタの初期値)。比べるときは複数
+    # 開始時の関係値(省略: ペルソナの初期値)。比べるときは複数
     relationships: list[float | None] = Field(default=[None], min_length=1, max_length=5)
     under_18: bool = False
 
@@ -120,13 +120,13 @@ def create_designer_router(samples_root: Path | None = None) -> APIRouter:
 
     @router.get("/samples")
     async def samples(_: AuthedUser) -> dict[str, Any]:
-        """サンプルのキャラクタ(参考。読み取り専用)。"""
+        """サンプルのペルソナ(参考。読み取り専用)。"""
         return {"samples": designer.samples(state.samples_root)}
 
-    @router.get("/samples/{character_id}")
-    async def sample(character_id: str, _: AuthedUser) -> dict[str, Any]:
+    @router.get("/samples/{persona_id}")
+    async def sample(persona_id: str, _: AuthedUser) -> dict[str, Any]:
         try:
-            return designer.sample(character_id, state.samples_root)
+            return designer.sample(persona_id, state.samples_root)
         except DesignerError as exc:
             raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from None
 
@@ -134,7 +134,7 @@ def create_designer_router(samples_root: Path | None = None) -> APIRouter:
     async def new(body: NewBody, _: AuthedUser) -> dict[str, Any]:
         """新しい定義のひな形(CLI の `persona new` と同じ)。"""
         try:
-            return {"definition": designer.new_definition(body.character_id, body.name, body.type_id, body.profile)}
+            return {"definition": designer.new_definition(body.persona_id, body.name, body.type_id, body.profile)}
         except DesignerError as exc:
             raise _fail(exc) from None
 
@@ -170,10 +170,10 @@ def create_designer_router(samples_root: Path | None = None) -> APIRouter:
     @router.post("/wizard")
     async def wizard_step(body: WizardBody, _: AuthedUser) -> dict[str, Any]:
         """ウィザード: 次の質問か、すべて答えた(または finish)ときは組み立てた定義と検査の結果(状態を持たない)。"""
-        if body.character_id.startswith(designer.SAMPLE_PREFIX):
+        if body.persona_id.startswith(designer.SAMPLE_PREFIX):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "sample_ で始まる ID は使えません。")
         try:
-            out = wizard.step(body.character_id, body.name.strip(), body.answers, body.finish)
+            out = wizard.step(body.persona_id, body.name.strip(), body.answers, body.finish)
         except wizard.WizardError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
         if out["done"]:

@@ -1,10 +1,10 @@
 """感情状態の管理(本体仕様書 §4.2、§7.1)。
 
 感情の状態は、Plutchik の8感情(各 0〜1)と VAD(各 -1〜1)のベクトルで持つ。
-ユーザーの状態もキャラクタの状態も、同じ座標系で扱う。
+ユーザーの状態もペルソナの状態も、同じ座標系で扱う。
 
 - ユーザー: instant(毎ターンの推定)、session_mood(指数移動平均)、baseline。
-- キャラクタ: ターンごとに、基準への回帰・ユーザー感情への同期・話題ルールで更新する。
+- ペルソナ: ターンごとに、基準への回帰・ユーザー感情への同期・話題ルールで更新する。
   ユーザー感情を別の感情へ変換する「写像」は行わない(§7.1)。
 """
 
@@ -84,17 +84,17 @@ def update_session_mood(mood: EmotionVector | None, instant: EmotionVector) -> E
 
 
 def update_companion_mood(mood: EmotionVector | None, instant: EmotionVector) -> EmotionVector:
-    """キャラクタの session_mood。instant 層 `c` の指数移動平均(ユーザーの session_mood と同じ式)。"""
+    """ペルソナの session_mood。instant 層 `c` の指数移動平均(ユーザーの session_mood と同じ式)。"""
     return update_session_mood(mood, instant)
 
 
 def neutral_baseline() -> EmotionVector:
-    """新しいキャラクタとの開始時の baseline(中立)。他のキャラクタの baseline からは初期化しない(§4.2)。"""
+    """新しいペルソナとの開始時の baseline(中立)。他のペルソナの baseline からは初期化しない(§4.2)。"""
     return EmotionVector(categories=dict.fromkeys(CATEGORY_NAMES, 0.1))
 
 
 # ---------------------------------------------------------------------------
-# キャラクタの感情状態(§7.1)
+# ペルソナの感情状態(§7.1)
 # ---------------------------------------------------------------------------
 
 
@@ -184,9 +184,9 @@ def update_companion(
 ) -> CompanionUpdate:
     """c(t) = clip( c(t-1) + ①回帰 + ②同期 + ③話題ルール + ④イベントルール )。
 
-    `c` は、キャラクタの感情の instant 層(ターンをまたいで持ち越す内部状態)。すべての項を、`c(t-1)` から計算して足す。
+    `c` は、ペルソナの感情の instant 層(ターンをまたいで持ち越す内部状態)。すべての項を、`c(t-1)` から計算して足す。
     `sync` は w(r) × confidence。`user_instant` が None(推定の縮退時)なら、同期しない。
-    `skip_sync` の感情カテゴリは、同期しない(ユーザーの怒りがキャラクタに向いているとき、「一緒に怒る」方向に
+    `skip_sync` の感情カテゴリは、同期しない(ユーザーの怒りがペルソナに向いているとき、「一緒に怒る」方向に
     同期させないため。反応は、イベントルールに任せる)。
     """
     state = previous.copy()

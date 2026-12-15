@@ -1,0 +1,29 @@
+# prd への配信(branch-strategy.md の §2・§3・§4.0)。
+# - prd のブランチを、stg で確かめたコミットへ早送りで進めると動く(git push origin <SHA>:prd)。
+#   無料のプランでは配信の前の承認が使えないため、prd へのプッシュそのものを承認とする(持ち主だけが行う。B23)。
+# - イメージは作らない。stg のレジストリから prd のレジストリへ写して配信する(dev には触れない。B25)。
+# - prd の変数(PRD_AZURE_RESOURCE_GROUP など)がないあいだは、何もしない(B26)。
+# - マイグレーションは、ここでは行わない(進める前に、管理者が手で流す)。
+name: deploy-prd
+
+on:
+  push:
+    branches: [prd]
+
+permissions:
+  contents: read
+  id-token: write # OIDC のトークンを取るため
+
+concurrency:
+  group: deploy-prd
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    uses: ./.github/workflows/promote.yml
+    with:
+      environment: prd
+      source_branch: stg
+      source_prefix: STG_
+      target_prefix: PRD_
+      sha: ${{ github.sha }}

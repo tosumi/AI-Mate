@@ -23,8 +23,8 @@ from mycompanion.persona.lint import lint
 SAMPLES = ["sample_kuchibeta", "sample_kamoku", "sample_hitonatsukoi", "sample_oshaberi"]
 
 
-def _persona(character_id: str) -> Persona:
-    report = lint(pio.load_raw(pio.persona_path(character_id)))
+def _persona(persona_id: str) -> Persona:
+    report = lint(pio.load_raw(pio.persona_path(persona_id)))
     assert report.definition is not None
     return sim.persona_from_definition(report.definition)
 
@@ -36,17 +36,17 @@ def test_standard_scenarios_cover_the_m3_set():
     ]
 
 
-@pytest.mark.parametrize("character_id", SAMPLES)
-async def test_samples_pass_all_standard_scenarios(character_id):
-    reports = await sim.run_scenarios(_persona(character_id), sim.load_scenarios())
+@pytest.mark.parametrize("persona_id", SAMPLES)
+async def test_samples_pass_all_standard_scenarios(persona_id):
+    reports = await sim.run_scenarios(_persona(persona_id), sim.load_scenarios())
     problems = [f"{r.scenario_id}: {m}" for r in reports for m in (*r.violations, *r.failures)]
     assert problems == []
 
 
 @pytest.mark.parametrize("relationship", [-20.0, -10.0, 0.0, 10.0, 20.0])
 async def test_hard_rules_hold_at_every_relationship(relationship):
-    for character_id in SAMPLES:
-        reports = await sim.run_scenarios(_persona(character_id), sim.load_scenarios(), relationship=relationship)
+    for persona_id in SAMPLES:
+        reports = await sim.run_scenarios(_persona(persona_id), sim.load_scenarios(), relationship=relationship)
         assert [v for r in reports for v in r.violations] == []
 
 
@@ -196,19 +196,19 @@ class FakeUsers:
 
 def _client(env_name: str = "dev", settings: EngineSettings | None = None) -> TestClient:
     stores = InMemoryStores()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
     deps = AppDeps(
         verifier=FakeVerifier(),
         users=FakeUsers(),
         engine=Engine(MockLLMClient(), stores, settings or EngineSettings(compose_mode="two_stage")),
-        characters=stores,
+        personas=stores,
         env_name=env_name,
     )
     return TestClient(create_app(deps))
 
 
 AUTH = {"Authorization": "Bearer a"}
-BODY = {"channel": "cli", "character_id": "char_1", "text": "今日は悲しいことがあった"}
+BODY = {"channel": "cli", "persona_id": "char_1", "text": "今日は悲しいことがあった"}
 
 
 def test_api_filter_parameter_and_debug_info():
@@ -234,7 +234,7 @@ def test_api_settings_and_age_flag_guard():
     client = _client()
     assert client.get("/v1/settings", headers=AUTH).json() == {
         "silence_enabled": True, "filter_mode": "on", "silence_render": "dots", "is_under_18": True,
-        "association_enabled": True, "proactive_enabled": False,  # キャラクタから話しかけるのは、既定オフ
+        "association_enabled": True, "proactive_enabled": False,  # ペルソナから話しかけるのは、既定オフ
     }  # fmt: skip
     changed = client.put("/v1/settings", json={"filter_mode": "off", "silence_enabled": False}, headers=AUTH).json()
     assert changed["filter_mode"] == "off" and changed["silence_enabled"] is False
@@ -260,16 +260,16 @@ def test_api_rate_limit_returns_429():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("character_id", ["sample_oshaberi", "sample_hitonatsukoi", "sample_kuchibeta", "sample_kamoku"])
-async def test_proactive_scenarios_pass_for_the_samples(character_id):
-    persona = sim.persona_from_definition(pio.load(pio.persona_path(character_id)))
+@pytest.mark.parametrize("persona_id", ["sample_oshaberi", "sample_hitonatsukoi", "sample_kuchibeta", "sample_kamoku"])
+async def test_proactive_scenarios_pass_for_the_samples(persona_id):
+    persona = sim.persona_from_definition(pio.load(pio.persona_path(persona_id)))
     scenarios = [s for s in sim.load_scenarios() if s.id.startswith("P")]
     reports = await sim.run_scenarios(persona, scenarios)
     assert [(r.scenario_id, r.violations, r.failures) for r in reports if not r.ok] == []
     p2 = next(r for r in reports if r.scenario_id == "P2")
     sent = sum(1 for p in p2.proactive if p.reason == "ok" and p.local_time.startswith("01/06"))
     # 1日の上限は、性格で違う(ハル 3、ココ 2、ミナト・シズク 0: 一般の話題は振らない)
-    assert sent == {"sample_oshaberi": 3, "sample_hitonatsukoi": 2}.get(character_id, 0)
+    assert sent == {"sample_oshaberi": 3, "sample_hitonatsukoi": 2}.get(persona_id, 0)
     assert "自発発話の確認" in "\n".join(sim.render_report(p2))
 
 

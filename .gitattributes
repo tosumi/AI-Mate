@@ -1,0 +1,2 @@
+# 手元のフックは sh で動くので、Windows でも改行を LF のままにする(CRLF だと sh が読めない)
+.githooks/* text eol=lf

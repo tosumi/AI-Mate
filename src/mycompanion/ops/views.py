@@ -23,15 +23,15 @@ OPS_MEMO_MAX = 500
 # ガードレールの記録として返す、ターンの項目(応答の種類・安全の判定と、作り方の文脈。本文・下書き・計画は含めない)
 GUARDRAIL_TURN_KEYS = (
     "response_mode", "filter_mode", "safety_flags", "silence_reason", "gate_rule_hits_json", "system_notices",
-    "character_version", "compose_mode", "reply_model", "reply_prompt_version",
+    "persona_version", "compose_mode", "reply_model", "reply_prompt_version",
 )  # fmt: skip
 # スクリーニングの検出として返す項目(details は、検出の根拠を含みうるので返さない)
 FINDING_KEYS = ("layer", "category", "severity", "detector", "score", "action")
 # 監査ログの details_json のうち、返してよい項目
 AUDIT_DETAIL_KEYS = (
     "decision", "roles", "permission", "target", "report_id", "status", "memo_changed",
-    # キャラクタの提出・公開(§15.1 の M10)
-    "character_id", "version_label", "submission_id", "outcome",
+    # ペルソナの提出・公開(§15.1 の M10)
+    "persona_id", "version_label", "submission_id", "outcome",
 )  # fmt: skip
 
 
@@ -53,7 +53,7 @@ def report_summary(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "report_id": str(row["report_id"]),
         "user": pseudonym(row["user_id"]),
-        "character_id": row["character_id"],
+        "persona_id": row["persona_id"],
         "session_id": _str(row.get("session_id")),
         "turn_no": row.get("turn_no"),
         "reason": row["reason"],

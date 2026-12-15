@@ -4,7 +4,7 @@
 「条件つきの話題ルール 1件」と「嗜好 1件」へ解決して、スナップショットとして保存する。
 エンジンが読むのは、解決後の値だけ(`appraisal_rules` の `origin: sheet`、`preferences`)。
 
-しきい値・上限・繰り返しの倍率は、全キャラクタ共通の設定(`EngineSettings`)で持つ。
+しきい値・上限・繰り返しの倍率は、全ペルソナ共通の設定(`EngineSettings`)で持つ。
 ここで決めるのは、強さ → `gain`・`affinity`、種類 → 効果の配分、だけ。
 """
 
@@ -21,8 +21,8 @@ AFFINITY = {"weak": 0.4, "medium": 0.7, "strong": 0.9}
 
 # 好き: 喜びを主にする。trust は相手への信頼の感情なので、話題が出ただけでは小さくする
 LIKE_EFFECTS = {"joy": 1.0, "anticipation": 0.5, "trust": 0.2}
-# ユーザーとキャラクタの間の行為(「イイコイイコしてあげる」)では、trust を大きくする
-LIKE_EFFECTS_WITH_CHARACTER = {"joy": 1.0, "trust": 0.6, "anticipation": 0.4}
+# ユーザーとペルソナの間の行為(「イイコイイコしてあげる」)では、trust を大きくする
+LIKE_EFFECTS_WITH_PERSONA = {"joy": 1.0, "trust": 0.6, "anticipation": 0.4}
 # 嫌いなもの: 選んだ感情の数に応じて配分する(合計が大きくなりすぎないように)
 DISLIKE_SHARE = {1: 1.0, 2: 0.8, 3: 0.6}
 
@@ -58,7 +58,7 @@ def resolve_rules(sheet: LikesDislikes | None) -> list[dict[str, Any]]:
             rule["effects"] = dict(LIKE_EFFECTS)
             rule["scope"] = liked.scope if item.involvement else "any"
             if item.involvement:
-                rule["effects_with_character"] = dict(LIKE_EFFECTS_WITH_CHARACTER)
+                rule["effects_with_character"] = dict(LIKE_EFFECTS_WITH_PERSONA)
             rule["repeat"] = "decay"
             rules.append(rule)
 
@@ -78,7 +78,7 @@ def resolve_rules(sheet: LikesDislikes | None) -> list[dict[str, Any]]:
             rule["repeat"] = "flat"  # 出るたびに毎回(逓減しない)。1ターンと累計の上限は、かける
             rule["avoid"] = {"emotion": disliked.emotion} if disliked.avoid else None
             # 「おしゃべりが嫌い」でも、ユーザーとの会話そのものには、嫌悪を起こさない
-            rule["block_with_character"] = item.id in catalog.NO_DISLIKE_WITH_CHARACTER
+            rule["block_with_character"] = item.id in catalog.NO_DISLIKE_WITH_PERSONA
             rule["affection"] = item.id in catalog.AFFECTION_ITEMS
         rules.append(rule)
     return rules

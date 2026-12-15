@@ -1,7 +1,7 @@
 """記憶のデータ(本体仕様書 §9、§12)。
 
 記憶は、短期(short)・中期(medium)・長期(long)の3層で持つ。層とは別に、内容の種類(kind)がある。
-すべての記憶は `(user_id, character_id)` ごとに分離する(§13.4.6)。
+すべての記憶は `(user_id, persona_id)` ごとに分離する(§13.4.6)。
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class Memory:
     sensitivity: str | None = None
     pinned: bool = False  # 「覚えておいて」と明示された
     core_key: str | None = None  # 「大切なこと」の種類(None なら、ふつうの記憶)
-    muted: bool = False  # キャラクタが自分から持ち出さない
+    muted: bool = False  # ペルソナが自分から持ち出さない
     quarantined: bool = False  # 隔離(検索対象外、昇格不可。§13.5.6)
     quarantine_reason: str | None = None
     trust_level: str = "normal"
@@ -42,7 +42,7 @@ class Memory:
     preference_version: int | None = None
     activation: float = 0.0  # 活性度のキャッシュ(§9.9.2)
     origin_memory_id: uuid.UUID | None = None  # 再活性化の参照コピーの原本
-    last_mentioned_by_character_at: datetime | None = None
+    last_mentioned_by_persona_at: datetime | None = None
     last_reactivated_at: datetime | None = None  # 最後に再活性化した日時(クールダウンの判定)
     source_day: date | None = None
     period: str | None = None  # monthly_summary: 対象月(YYYY-MM)
@@ -112,10 +112,10 @@ class RecallEvent:
 
     memory_id: uuid.UUID
     day: date
-    trigger: str  # user / character
+    trigger: str  # user / persona
     source: str  # search / topic_selection / working_set
     weight: float
-    status: str = "confirmed"  # character 起点: pending → confirmed / discarded
+    status: str = "confirmed"  # persona 起点: pending → confirmed / discarded
     ts: datetime | None = None
     session_id: uuid.UUID | None = None
     turn_id: str | None = None

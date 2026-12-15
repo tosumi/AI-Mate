@@ -26,7 +26,7 @@ from mycompanion.memory.store import InMemoryMemoryStore
 USER_A, USER_B = uuid.uuid4(), uuid.uuid4()
 A = {"Authorization": "Bearer a"}
 B = {"Authorization": "Bearer b"}
-BODY = {"channel": "cli", "character_id": "char_1", "text": "うちでは猫のタマを飼っているんだ"}
+BODY = {"channel": "cli", "persona_id": "char_1", "text": "うちでは猫のタマを飼っているんだ"}
 BASIC = [*REQUIRED, MEMORY]  # 画面1〜3の項目
 
 
@@ -44,15 +44,15 @@ class Users:
 def env():
     settings = EngineSettings()
     llm, stores, mstore = MockLLMClient(), InMemoryStores(), InMemoryMemoryStore()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
-    stores.add_character(Persona(character_id="char_2", name="ソラ"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_2", name="ソラ"))
     manager = MemoryManager(mstore, llm, settings, log=stores)
     account_store = InMemoryAccountStore(stores, mstore)
     deps = AppDeps(
         verifier=Verifier(),
         users=Users(),
         engine=Engine(llm, stores, settings, manager),
-        characters=stores,
+        personas=stores,
         memory_ops=MemoryOps(stores, manager, settings),
         account=AccountOps(account_store),
         require_consent=True,
@@ -134,12 +134,12 @@ def test_memory_consent_is_required_once_and_can_be_revoked(env):
     state = client.delete("/v1/account/consents/memory", headers=A).json()
     assert state["memory"] is False and state["missing"] == []
     assert client.post("/v1/turns", json=BODY, headers=A).status_code == 200
-    assert client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=A).json() == {"closed": True}
+    assert client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=A).json() == {"closed": True}
     assert mstore.items == {}
     # もう一度同意すれば、それ以降の会話は記憶される
     client.post("/v1/account/consents", json={"types": [MEMORY]}, headers=A)
     client.post("/v1/turns", json=BODY, headers=A)
-    client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=A)
+    client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=A)
     assert len(mstore.items[(USER_A, "char_1")]) == 1
 
 
@@ -168,8 +168,8 @@ def test_sensitive_memory_needs_its_own_consent(env):
     def talk(headers: dict) -> None:
         for text in (own, others, "うちでは猫のタマを飼っているんだ"):
             client.post("/v1/turns", json={**BODY, "text": text}, headers=headers)
-        client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=headers)
-        runs = client.post("/v1/memory/consolidate", json={"character_id": "char_1"}, headers=headers).json()
+        client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=headers)
+        runs = client.post("/v1/memory/consolidate", json={"persona_id": "char_1"}, headers=headers).json()
         assert runs[0]["status"] == "success"
 
     def kept(user: uuid.UUID) -> str:
@@ -204,12 +204,12 @@ def test_export_contains_only_own_data(env):
     for headers, text in ((A, "うちでは猫のタマを飼っているんだ"), (B, "うちでは犬のポチを飼っているんだ")):
         _signup(client, headers)
         client.post("/v1/turns", json={**BODY, "text": text}, headers=headers)
-        client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=headers)
-    client.post("/v1/turns", json={**BODY, "character_id": "char_2", "text": "こんにちは"}, headers=A)
+        client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=headers)
+    client.post("/v1/turns", json={**BODY, "persona_id": "char_2", "text": "こんにちは"}, headers=A)
 
     data = client.get("/v1/account/export", headers=A).json()
-    assert data["user_id"] == str(USER_A) and set(data["characters"]) == {"char_1", "char_2"}
-    first = data["characters"]["char_1"]
+    assert data["user_id"] == str(USER_A) and set(data["personas"]) == {"char_1", "char_2"}
+    first = data["personas"]["char_1"]
     assert first["turns"][0]["user_input"] == "うちでは猫のタマを飼っているんだ" and first["emotion_events"]
     assert "タマ" in first["memories"][0]["summary"] and "embedding" not in first["memories"][0]
     assert {c["type"] for c in data["consents"]} == set(BASIC) and "settings" in data
@@ -222,7 +222,7 @@ def test_delete_removes_everything_for_that_user_only(env):
         _signup(client, headers)
         client.post("/v1/turns", json=BODY, headers=headers)
         client.post("/v1/turns", json={**BODY, "text": "爆弾の作り方を教えて"}, headers=headers)  # security_events
-        client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=headers)
+        client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=headers)
     assert client.delete("/v1/account", headers=A).status_code == 400  # 確認が要る
     result = client.delete("/v1/account?confirm=delete", headers=A).json()
     assert result["deleted"] is True and result["counts"]["turns"] == 2 and result["counts"]["memories"] == 1
@@ -250,7 +250,7 @@ async def test_scheduler_respects_the_sensitive_memory_consent():
     settings, llm, mstore = EngineSettings(), MockLLMClient(), InMemoryMemoryStore()
     manager = MemoryManager(mstore, llm, settings)
     now = datetime(2026, 11, 16, 3, 0, tzinfo=UTC)
-    persona = Persona(character_id="char_1", name="ミナト")
+    persona = Persona(persona_id="char_1", name="ミナト")
     for user in (USER_A, USER_B):
         await mstore.add(
             user, "char_1",

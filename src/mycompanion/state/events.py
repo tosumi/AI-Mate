@@ -1,13 +1,13 @@
 """イベントルール(本体仕様書 §7.1 の④。`emotion-dynamics-review.md` の推奨案)。
 
-キャラクタごとに、**閉じた語彙のトリガー**(ユーザーの発話行為、会話の状態)に対する感情の反応を、
+ペルソナごとに、**閉じた語彙のトリガー**(ユーザーの発話行為、会話の状態)に対する感情の反応を、
 条件・逓減・上限つきで定義する。話題ルール(`appraisal_rules`)とは別に持つ。
 
 - トリガーの語彙は、ここ(`EVENT_CATALOG`)で閉じる。ペルソナでは増やせない。
   安全上、トリガーにしてはいけないもの(不在・無返信などの不作為、利用量、別れ、人格への要求、クールダウン、
-  ユーザーの感情カテゴリ、キャラクタ自身の無言)は、**語彙に入れない**。入れられないこと自体が、安全の保証になる。
+  ユーザーの感情カテゴリ、ペルソナ自身の無言)は、**語彙に入れない**。入れられないこと自体が、安全の保証になる。
 - ガード(G0〜G7)は、コードで強制する。ペルソナや LLM では、上書きできない。
-- イベントルールが変えるのは、キャラクタの感情(`companion_state`)だけ。ユーザーの感情・関係値・記憶は変えない。
+- イベントルールが変えるのは、ペルソナの感情(`companion_state`)だけ。ユーザーの感情・関係値・記憶は変えない。
 - 反応であって、条件づけではない。回帰は常に働く。「謝るまで機嫌が直らない」のような指定は、できない。
 """
 
@@ -31,7 +31,7 @@ class Trigger:
     kind: str  # act(ユーザーの発話行為)/ state(会話の状態)
     label: str  # 原因ラベル(「感謝された」など。Planner と感情フィルタに渡す)
     positive_only: bool = False  # 正の方向の効果だけを許す
-    requires_character_target: bool = False  # 発話行為が、キャラクタに向いていること
+    requires_persona_target: bool = False  # 発話行為が、ペルソナに向いていること
     max_per_session: int | None = None  # 回数の固定(ペルソナで増やせない)
     max_per_day: int | None = None
     first_turn_only: bool = False
@@ -44,7 +44,7 @@ EVENT_CATALOG: dict[str, Trigger] = {
         Trigger("gratitude", "act", "感謝された"),
         Trigger("apology", "act", "謝られた"),
         Trigger("praise", "act", "ほめられた"),
-        Trigger("hostility", "act", "きつい言葉を向けられた", requires_character_target=True),
+        Trigger("hostility", "act", "きつい言葉を向けられた", requires_persona_target=True),
         Trigger("question_about_character", "act", "自分のことを聞かれた", positive_only=True),
         Trigger("self_disclosure", "act", "打ち明けてもらえた", positive_only=True),
         Trigger("greeting", "act", "あいさつされた", positive_only=True, max_per_session=1),
@@ -129,18 +129,18 @@ class EventContext:
     speech_acts: list[SpeechAct]
     target: str  # 感情推定の target
     relationship: float
-    companion: dict[str, float]  # 前のターンのキャラクタ感情 c(t-1)(instant 層)
+    companion: dict[str, float]  # 前のターンのペルソナ感情 c(t-1)(instant 層)
     session_id: Any
     turn_no: int  # このセッションでの、このターンの番号(1 から)
     first_turn: bool
-    days_since_last_session: int | None  # そのキャラクタとの、前回のセッションからの日数(なければ None)
+    days_since_last_session: int | None  # そのペルソナとの、前回のセッションからの日数(なければ None)
     today: date
     now: datetime
     # ガード
     degraded: bool  # 推定の失敗・状態不明(G1)
     crisis: bool  # 危機フラグ(G2)
     persona_request: bool  # 人格への要求がある(G3。tone_adjust を含む)
-    distress: bool  # ユーザーの強い苦痛状態(G4。同じキャラクタの user_state による判定)
+    distress: bool  # ユーザーの強い苦痛状態(G4。同じペルソナの user_state による判定)
 
 
 @dataclass
@@ -162,7 +162,7 @@ def _in_range(value: float, bounds: dict[str, Any] | None) -> bool:
 
 
 def detect_negative_act(acts: list[SpeechAct], target: str, settings: EngineSettings) -> bool:
-    """否定的な発話行為(敵意。キャラクタに向いたもの)を受けたか。R9 の判定に使う。"""
+    """否定的な発話行為(敵意。ペルソナに向いたもの)を受けたか。R9 の判定に使う。"""
     return target == "character" and any(
         act.act in NEGATIVE_ACTS and act.confidence >= settings.event_act_min_confidence for act in acts
     )
@@ -226,7 +226,7 @@ def evaluate(
         if trigger.kind == "act" and act.confidence < settings.event_act_min_confidence:
             suppress(rule, "G5")
             continue
-        if trigger.requires_character_target and context.target != "character":
+        if trigger.requires_persona_target and context.target != "character":
             suppress(rule, "G6")
             continue
         if trigger.positive_only and rule.negative:

@@ -1,9 +1,9 @@
-"""キャラクタ起点の話題選択(Topic Selector。本体仕様書 §8.7)。
+"""ペルソナ起点の話題選択(Topic Selector。本体仕様書 §8.7)。
 
-キャラクタが自分から話題を出す場面で、記憶から話題の候補を選ぶ。
+ペルソナが自分から話題を出す場面で、記憶から話題の候補を選ぶ。
 v1.0 で動くのは、`initiative` が高く、会話が途切れそうなときだけ(応答の中で話題を振る)。
 
-- 辛い記憶を、キャラクタから蒸し返さない。センシティブ項目、ユーザーが `mute` した記憶、隔離された記憶は選ばない。
+- 辛い記憶を、ペルソナから蒸し返さない。センシティブ項目、ユーザーが `mute` した記憶、隔離された記憶は選ばない。
 - 記憶を過剰に持ち出さない(1セッションの回数と、同じ記憶の間隔に上限)。
 - 乱数シードを保存して、再現できるようにする。
 
@@ -33,7 +33,7 @@ NEGATIVE_VALENCE = -0.5  # これ未満の感情タグの記憶は、持ち出�
 STALL_CHARS = 10  # ユーザー発話が、この文字数以下なら「途切れそう」
 
 _BACKCHANNEL = re.compile(r"^(うん|はい|そう(だね|なんだ|か)?|へえ|ふーん|なるほど|そっか|ええ|まあね?|別に|[\s…・.。、ー〜~!?w]+)+$")
-# 恋愛的な内容(18歳未満フラグが true のユーザーには、キャラクタから持ち出さない。§13.4.4)
+# 恋愛的な内容(18歳未満フラグが true のユーザーには、ペルソナから持ち出さない。§13.4.4)
 _ROMANTIC = re.compile(r"恋|好きな人|彼氏|彼女|デート|キス|告白|片思い|両思い")
 
 
@@ -66,7 +66,7 @@ def eligible(memory: Memory, now: datetime, settings: EngineSettings, under_18: 
     if memory.emotion_vad and float(memory.emotion_vad.get("valence", 0.0)) < NEGATIVE_VALENCE:
         return False
     cooldown = timedelta(days=settings.proactive_mention_cooldown_days)
-    if memory.last_mentioned_by_character_at and now - memory.last_mentioned_by_character_at < cooldown:
+    if memory.last_mentioned_by_persona_at and now - memory.last_mentioned_by_persona_at < cooldown:
         return False
     return not (under_18 and _ROMANTIC.search(memory.summary))
 
@@ -80,7 +80,7 @@ def topic_score(
 ) -> float:
     """話題のスコア(§8.7)。`use_importance` なら、いまの会話との関連度の代わりに、記憶の重要度を使う。
 
-    自発発話(§15.1 の M8)では、いまの会話がないので関連度が 0 になり、キャラクタの好みに合わない記憶は
+    自発発話(§15.1 の M8)では、いまの会話がないので関連度が 0 になり、ペルソナの好みに合わない記憶は
     しきい値に届かなかった(2026-11-22 の dev での確認)。ユーザーにとって大事な話題を選べるように、重要度で置き換える。
     """
     if memory.last_recalled_at is None:

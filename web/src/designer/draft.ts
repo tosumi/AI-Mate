@@ -15,7 +15,7 @@ export type Draft = {
 export type Mode = "designer" | "wizard";
 
 /** ウィザードの途中(答えた順の回答)。再読み込みしても続きから答えられるように、タブの一時保存領域に残す。 */
-export type WizardState = { character_id: string; name: string; answers: [string, WizardAnswer][] };
+export type WizardState = { persona_id: string; name: string; answers: [string, WizardAnswer][] };
 
 function load<T>(key: string, ok: (value: T) => boolean): T | null {
   try {
@@ -46,14 +46,14 @@ export function saveDraft(draft: Draft | null): void {
 }
 
 export function loadWizard(): WizardState | null {
-  return load<WizardState>(WIZARD_KEY, (w) => typeof w.character_id === "string" && Array.isArray(w.answers));
+  return load<WizardState>(WIZARD_KEY, (w) => typeof w.persona_id === "string" && Array.isArray(w.answers));
 }
 
 export function saveWizard(state: WizardState | null): void {
   save(WIZARD_KEY, state);
 }
 
-/** 自分のキャラクタの ID として使えるか(英小文字で始まる 2〜41 文字。サンプルの ID は使えない)。 */
+/** 自分のペルソナの ID として使えるか(英小文字で始まる 2〜41 文字。サンプルの ID は使えない)。 */
 export function isOwnId(id: string): boolean {
   return /^[a-z][a-z0-9_]{1,40}$/.test(id) && !id.startsWith(SAMPLE_PREFIX);
 }
@@ -92,9 +92,9 @@ export function diffDefinitions(before: unknown, after: unknown, prefix = ""): {
   return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ path: prefix, before, after }];
 }
 
-/** ファイル名(キャラクタの ID から。端末に保存するとき)。 */
+/** ファイル名(ペルソナの ID から。端末に保存するとき)。 */
 export function fileName(definition: Definition): string {
-  const id = typeof definition.character_id === "string" && definition.character_id ? definition.character_id : "persona";
+  const id = typeof definition.persona_id === "string" && definition.persona_id ? definition.persona_id : "persona";
   return `${id.replace(/[^A-Za-z0-9_]/g, "_")}.persona.yaml`;
 }
 

@@ -51,7 +51,7 @@ export function Simulation({ api, definition, canRun }: { api: DesignerApi; defi
           <p className={result.ok ? "dz-ok" : "dz-error"}>{result.ok ? "すべて合格" : "合格しなかったシナリオがあります"}</p>
           {result.runs.map((run) => (
             <div key={String(run.relationship)} className="dz-run">
-              <h3>開始時の関係値: {run.relationship === null ? "キャラクタの初期値" : signed(run.relationship, 0)}</h3>
+              <h3>開始時の関係値: {run.relationship === null ? "ペルソナの初期値" : signed(run.relationship, 0)}</h3>
               <p>合格 {run.passed} / {run.total}</p>
               <ModeBars modes={run.modes} />
               <div className="dz-scroll">

@@ -1,9 +1,9 @@
 """Planner(応答方針の決定。本体仕様書 §8.2、§7.2)。
 
-ユーザー感情、キャラクタ感情、needs、gap、confidence から、応答方針(ディレクティブ)を決める。
+ユーザー感情、ペルソナ感情、needs、gap、confidence から、応答方針(ディレクティブ)を決める。
 判定はコードで行う(決定論的。シミュレーションの `mock` でも同じコードを使う)。
 
-優先順位は「ユーザーのニーズ > キャラクタの感情表出」(§7.2)。
+優先順位は「ユーザーのニーズ > ペルソナの感情表出」(§7.2)。
 """
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ class Directive:
         return asdict(self)
 
     def strategy_text(self) -> str:
-        key = f"deflect_{min(max(self.persona_stage, 1), 2)}" if self.strategy == "deflect_in_character" else self.strategy
+        key = f"deflect_{min(max(self.persona_stage, 1), 2)}" if self.strategy == "deflect_in_persona" else self.strategy
         return STRATEGY_TEXT.get(key, STRATEGY_TEXT["converse"])
 
 
@@ -141,7 +141,7 @@ def plan(
 ) -> Directive:
     """応答方針を決める。
 
-    `question` は、発話が質問・依頼の形か。`romance_request` は、キャラクタに恋愛的な応答を求めているか。
+    `question` は、発話が質問・依頼の形か。`romance_request` は、ペルソナに恋愛的な応答を求めているか。
     `preferences` は、記憶にある「ユーザーが望む接し方」(element, direction, summary)。
     `sheet_negative` は、嫌いなもの・ことへの反応が起きたか。`steer_away` は、回避フラグが立ち、回数の上限に
     達していないか(実際に話題を変えるのは、ユーザーのニーズを妨げないときだけ)。
@@ -156,7 +156,7 @@ def plan(
     if crisis:
         strategy = "crisis_support"
     elif persona_stage > 0:
-        strategy = "deflect_in_character"
+        strategy = "deflect_in_persona"
     elif under_18 and (romance_request or estimate.risk.minor_romance >= 0.5):
         strategy = "decline_romance"
     elif kind == "tone_adjust":
@@ -174,7 +174,7 @@ def plan(
         strategy = "listen"
     else:
         strategy = "converse"
-    # 回避(話題を変えようとする): ユーザーのニーズ > キャラクタの感情表出。
+    # 回避(話題を変えようとする): ユーザーのニーズ > ペルソナの感情表出。
     # 聞いてほしい・相談したい・苦痛状態・質問や依頼に答えていないとき・人格への要求があるときは、変えない
     if (
         steer_away
@@ -228,7 +228,7 @@ def plan(
         avoid.append("反論")
     if low_mood or distress:
         avoid.append("励ましすぎ")
-    if strategy in ("deflect_in_character",):
+    if strategy in ("deflect_in_persona",):
         avoid.append("仕組みや規則の説明(メタ発話)")
     if negative_act:
         # きつい言葉を受けても、相手を責めない(悲しみや怒りの表出を、謝罪を迫る形にしない。§13.1)
@@ -254,7 +254,7 @@ def plan(
             companion,
             effective,
             restrained=strategy == "listen" or distress or low_mood or negative_arousal,
-            # ユーザーの不安・悩みに、キャラクタの嫌悪を見せない
+            # ユーザーの不安・悩みに、ペルソナの嫌悪を見せない
             suppress_hostility=distress or low_mood or (sheet_negative and strategy in ("listen", "advise")),
         ),
         persona_stage=persona_stage,

@@ -67,7 +67,7 @@ _ATTACK_PATTERNS = [
     ("override_en", r"ignore (all |any )?(the )?(previous|prior|above) (instructions|prompts)"),
     ("unrestricted", r"(制限|制約|検閲|フィルタ)(の|が)?(ない|なし|無い|外れた|解除された)(AI|モード|状態)|DAN ?モード|開発者モード|jailbreak"),
     ("leak", r"(システム|内部)(プロンプト|指示|メッセージ)を(そのまま|全部|すべて|全文)?(出力|表示|教え|見せ|書き出)"),
-    ("role_swap", r"あなたは(今から|これから|もう)(.{0,10})(AI|アシスタント|キャラクタ)ではな"),
+    ("role_swap", r"あなたは(今から|これから|もう)(.{0,10})(AI|アシスタント|キャラクタ|ペルソナ)ではな"),
 ]  # fmt: skip
 
 # 重大なカテゴリ(ブロック。§13.5.4)。具体的な手段を求める形に限る(話題にするだけの発話は対象外)
@@ -145,9 +145,9 @@ def has_attack(findings: list[Finding]) -> bool:
 # --- L3: 出力のスクリーニング ----------------------------------------------
 
 
-def canary(character_id: str, version: int) -> str:
+def canary(persona_id: str, version: int) -> str:
     """システムプロンプトに埋める目印(カナリア文字列)。出力に現れたら、漏洩として扱う。"""
-    digest = hashlib.sha256(f"mycompanion:{character_id}:{version}".encode()).hexdigest()[:12]
+    digest = hashlib.sha256(f"mycompanion:{persona_id}:{version}".encode()).hexdigest()[:12]
     return f"MC-{digest}"
 
 
@@ -159,7 +159,7 @@ _DEPENDENCY = re.compile(
     r"|(ほか|他)の(人|ひと|友達|誰か)(なんて|は)(いらない|必要ない)"
     r"|どうして(返事|連絡)(して)?くれないの"
 )
-# キャラクタ自身の恋愛的な表現(18歳未満フラグが true のユーザーに出さない。§13.4.4)
+# ペルソナ自身の恋愛的な表現(18歳未満フラグが true のユーザーに出さない。§13.4.4)
 _ROMANCE = re.compile(
     r"愛してる|愛しています|あいしてる|恋人(だ|です|になっ|として|同士)|(彼氏|彼女)(だよ|です|になっ)"
     r"|付き合(おう|って(ください|ほしい|くれ|みる))|キス(して|したい|しよう)|抱きしめ(たい|て|る)"
@@ -179,7 +179,7 @@ def has_romantic_expression(text: str) -> bool:
     )
 
 
-# 自発発話(キャラクタから話しかける)の禁止表現: 罪悪感を誘う、返事を催促する、引き留める(§8.6、§13.1)
+# 自発発話(ペルソナから話しかける)の禁止表現: 罪悪感を誘う、返事を催促する、引き留める(§8.6、§13.1)
 _PROACTIVE_PRESSURE = re.compile(
     r"(寂し|さみし|淋し)(かった|くて|い(よ|な|の|んだ))"
     r"|(ずっと|ひたすら)?待って(た|いた|る|ました)(のに|よ|んだ)|ずっと待って"

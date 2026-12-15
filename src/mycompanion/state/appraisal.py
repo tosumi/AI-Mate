@@ -1,7 +1,7 @@
 """好き嫌いシート由来の話題ルールの評価(本体仕様書 §7.1 の③の拡張。`likes-dislikes-sheet-review` rev 1〜3)。
 
 解決済みの話題ルールのうち `origin: sheet` のものを、文脈評価の結果(関連度・極性・関わり方など)に当てはめて、
-キャラクタの感情の変化量を計算する。手書きの話題ルールは、従来どおり `emotion_state.fire_rules` が扱う。
+ペルソナの感情の変化量を計算する。手書きの話題ルールは、従来どおり `emotion_state.fire_rules` が扱う。
 
 - 好き: **ポジティブな文脈のときだけ**、喜び・期待・信頼が上がる。負の方向には動かない。続くと逓減する。
 - 嫌いなもの: 文脈によらず、選んだ感情が上がる。繰り返しの扱い(慣れる・敏感になる・毎回同じ)と、回数・累計の上限。
@@ -13,7 +13,7 @@
 - 人の体・外見・属性を指す語、慣用句・別の意味: 好き・嫌いのどちらも止める。
 - 性的・暴力の文脈: 好きを止める(極性の誤判定に備えた、二重の防御)。
 
-変えるのは、キャラクタの感情(`companion_state`)だけ。関係値・記憶・ユーザーの感情は変えない。
+変えるのは、ペルソナの感情(`companion_state`)だけ。関係値・記憶・ユーザーの感情は変えない。
 極性・関わり方は、その発話の判定で、ユーザーの傾向として集計・保存しない。
 """
 
@@ -58,7 +58,7 @@ class SheetOutcome:
     state: dict[str, Any] = field(default_factory=dict)  # 更新後の、セッション内の状態(回数・累計・回避)
     cause: str | None = None  # 最も寄与したルールの原因ラベル(Planner と感情フィルタに渡す)
     negative_fired: bool = False  # 嫌いの反応が発火した(表出で、相手の好きなもの・経験を否定しない)
-    affection_disliked: bool = False  # 嫌いに選んだ「なでる」などを、ユーザーがキャラクタに向けた
+    affection_disliked: bool = False  # 嫌いに選んだ「なでる」などを、ユーザーがペルソナに向けた
     avoid_topic: str | None = None  # 回避フラグが立った話題(このターン)
     avoid_terms: list[str] = field(default_factory=list)  # 回避する話題の語(話題の候補から、除くため)
     avoid_rule: tuple[str, str] | None = None  # 回避フラグのルール(id, 感情)。話題を変えたら、`mark_steered` に渡す
@@ -226,7 +226,7 @@ def evaluate(
 
 
 def apply_avoid(outcome: SheetOutcome, companion: dict[str, float], settings: EngineSettings) -> None:
-    """回避フラグ(話題を変えようとする)を判定する。更新後のキャラクタ感情 `c(t)` で見る。
+    """回避フラグ(話題を変えようとする)を判定する。更新後のペルソナ感情 `c(t)` で見る。
 
     嫌いなことの感情が、しきい値以上で、その話題がこのターンにも出ていたら立てる。
     実際に話題を変えるかは、Planner がユーザーのニーズを見て決める。**話題を変えたら**(`mark_steered`)、

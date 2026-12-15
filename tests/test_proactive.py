@@ -31,8 +31,8 @@ USER = uuid.uuid4()
 # 日本時間の 10/12(月)正午。静穏時間帯(21:00〜9:00)の外
 NOON = datetime(2026, 10, 12, 3, 0, tzinfo=UTC)
 TOLD = datetime(2026, 10, 3, 3, 0, tzinfo=UTC)
-HARU = Persona(character_id="haru", name="ハル", traits={"initiative": 0.87})  # 自発性が高い
-SHIZUKU = Persona(character_id="shizuku", name="シズク", traits={"initiative": 0.13})  # 自発性が低い
+HARU = Persona(persona_id="haru", name="ハル", traits={"initiative": 0.87})  # 自発性が高い
+SHIZUKU = Persona(persona_id="shizuku", name="シズク", traits={"initiative": 0.13})  # 自発性が低い
 
 
 def facts(**changes) -> ProactiveFacts:
@@ -64,7 +64,7 @@ def test_speaks_when_every_condition_is_met():
         ({"last_activity_at": None}, "never_talked"),
         ({"session_active": True}, "in_session"),
         ({"unanswered": 1}, "unanswered"),  # 追撃しない(ユーザーが話すまで止める)
-        ({"sent_today": 3}, "daily_limit"),  # キャラクタごと。自発性 0.87 のキャラクタは1日3回まで
+        ({"sent_today": 3}, "daily_limit"),  # ペルソナごと。自発性 0.87 のペルソナは1日3回まで
         ({"relationship": -0.5}, "negative_relationship"),
         ({"last_crisis_at": NOON - timedelta(hours=71)}, "recent_crisis"),
         ({"last_anger": 0.6}, "negative_mood"),
@@ -119,13 +119,13 @@ def test_second_and_later_use_the_shorter_interval_of_the_same_day():
 @pytest.mark.parametrize(
     "initiative, limit", [(0.87, 3), (0.67, 2), (0.23, 1), (0.13, 1), (0.0, 1), (1.0, 3)]  # ハル・ココ・ミナト・シズク
 )
-def test_daily_limit_is_per_character_and_follows_initiative(initiative, limit):
+def test_daily_limit_is_per_persona_and_follows_initiative(initiative, limit):
     assert policy.daily_limit(initiative, SETTINGS) == limit
     assert policy.decide(facts(initiative=initiative, sent_today=limit - 1), NOON, SETTINGS).ok
     assert policy.decide(facts(initiative=initiative, sent_today=limit), NOON, SETTINGS).reason == "daily_limit"
 
 
-def test_low_initiative_characters_only_follow_up():
+def test_low_initiative_personas_only_follow_up():
     decision = policy.decide(facts(initiative=0.13, last_activity_at=NOON - timedelta(hours=50)), NOON, SETTINGS)
     assert decision.ok and not decision.general_topics
 
@@ -192,53 +192,53 @@ class Env:
         self.llm = RecordingLLM()
         self.stores = InMemoryStores()
         for persona in (HARU, SHIZUKU):
-            self.stores.add_character(persona)
+            self.stores.add_persona(persona)
         self.mstore = InMemoryMemoryStore()
         self.tstore = InMemoryTopicStore()
         self.manager = MemoryManager(self.mstore, self.llm, settings, log=self.stores, topic_store=self.tstore)
         self.engine = Engine(self.llm, self.stores, settings, self.manager)
 
-    def talked(self, character_id: str, at: datetime) -> None:
+    def talked(self, persona_id: str, at: datetime) -> None:
         """以前に会話した(セッションは終わっている)。"""
-        self.stores.last_activity[(USER, character_id)] = (uuid.uuid4(), at)
+        self.stores.last_activity[(USER, persona_id)] = (uuid.uuid4(), at)
 
     def allow(self, **fields) -> None:
         self.stores.user_contexts[USER] = UserContext(proactive_enabled=True, is_under_18=False, **fields)
 
     async def memory(
-        self, summary: str, character_id: str, told: datetime, valence: float = 0.0, importance: float = 0.9, **fields
+        self, summary: str, persona_id: str, told: datetime, valence: float = 0.0, importance: float = 0.9, **fields
     ) -> Memory:
         memory = Memory(
             memory_id=uuid.uuid4(), summary=summary, embedding=(await self.llm.embed([summary]))[0], tier="medium",
             kind="episodic", importance=importance, created_at=told, source_day=told.date(),
             emotion_vad={"valence": valence, "arousal": 0.0, "dominance": 0.0}, **fields,
         )  # fmt: skip
-        return await self.mstore.add(USER, character_id, memory)
+        return await self.mstore.add(USER, persona_id, memory)
 
     async def topic(
-        self, character_id: str, title: str, items: list[tuple[str, datetime, str, str, float]], importance: float = 0.9
+        self, persona_id: str, title: str, items: list[tuple[str, datetime, str, str, float]], importance: float = 0.9
     ):
         """トピックを作る。items: (文, 話した時刻, 種類, 時期の表現, valence)。"""
         for text, told, kind, expression, valence in items:
-            memory = await self.memory(text, character_id, told, valence, importance)
-            existing = [d for d in await self.tstore.list(USER, character_id) if d.title == title]
+            memory = await self.memory(text, persona_id, told, valence, importance)
+            existing = [d for d in await self.tstore.list(USER, persona_id) if d.title == title]
             ref = "c0" if existing else "n0"
             new = [] if existing else [NewTopicOp("n0", "thread", title)]
             self.llm.script = lambda m, c, ref=ref, new=new, text=text, kind=kind, expression=expression: TopicOps(
                 new, [TopicEntryOp(topic=ref, memory=0, kind=kind, text=text, time_expression=expression)],
                 {ref: f"{title}のこと。"},
             )  # fmt: skip
-            await self.manager.topics.assign_day(USER, character_id, [MovedMemory(memory, told)], told.date(), told)
-        return next(d for d in await self.tstore.list(USER, character_id) if d.title == title)
+            await self.manager.topics.assign_day(USER, persona_id, [MovedMemory(memory, told)], told.date(), told)
+        return next(d for d in await self.tstore.list(USER, persona_id) if d.title == title)
 
-    async def speak(self, character_id: str = "haru", now: datetime = NOON, consented: bool = True):
-        return await self.engine.proactive_turn(USER, character_id, consented=consented, now=now, seed=7)
+    async def speak(self, persona_id: str = "haru", now: datetime = NOON, consented: bool = True):
+        return await self.engine.proactive_turn(USER, persona_id, consented=consented, now=now, seed=7)
 
 
-async def interview(env: Env, character_id: str = "haru"):
+async def interview(env: Env, persona_id: str = "haru"):
     """10/9 に面接の予定がある、確立したトピック(10/12 には「その後」を聞いてよい)。"""
     return await env.topic(
-        character_id, "転職活動", [("来週の金曜に、転職の面接がある", TOLD, "plan", "来週の金曜", 0.0)]
+        persona_id, "転職活動", [("来週の金曜に、転職の面接がある", TOLD, "plan", "来週の金曜", 0.0)]
     )
 
 
@@ -267,7 +267,7 @@ async def test_follow_up_is_sent_recorded_and_continued_by_the_reply():
     assert turn.reply_prompt_version.endswith("+proactive-v1") and turn.session_id == result.session_id
     # 同じ予定について聞くのは1回だけ(持ち出しの記録)
     (doc,) = await env.tstore.list(USER, "haru")
-    assert doc.followup_keys == ["t1"] and doc.last_mentioned_by_character_at == NOON
+    assert doc.followup_keys == ["t1"] and doc.last_mentioned_by_persona_at == NOON
 
     # 返事を待つあいだは、話しかけない(会話中・追撃の上限)
     assert (await env.speak(now=NOON + timedelta(days=2))).reason == "in_session"
@@ -277,25 +277,25 @@ async def test_follow_up_is_sent_recorded_and_continued_by_the_reply():
     # ユーザーの返事は、同じ会話の続き(自発発話が、生成の履歴に入る)
     env.stores.sessions[(USER, "haru")] = result.session_id
     env.llm.draft_text = None
-    reply = await env.engine.handle_turn(USER, TurnInput(channel="cli", character_id="haru", text="うまくいったよ!"), now=NOON + timedelta(hours=1))
+    reply = await env.engine.handle_turn(USER, TurnInput(channel="cli", persona_id="haru", text="うまくいったよ!"), now=NOON + timedelta(hours=1))
     assert reply.session_id == result.session_id and reply.turn_no == 2
     assert ("assistant", "そういえば、面接どうだった?") in env.llm.histories[-1]
     assert env.stores.proactive[(USER, "haru")]["unanswered"] == 0
 
 
-async def test_daily_limit_is_counted_per_character():
+async def test_daily_limit_is_counted_per_persona():
     env = Env()
     env.allow()
-    for character_id in ("haru", "shizuku"):
-        env.talked(character_id, NOON - timedelta(days=3))
-        await interview(env, character_id)
-    # ほかのキャラクタが話しかけても、それぞれの上限で数える
+    for persona_id in ("haru", "shizuku"):
+        env.talked(persona_id, NOON - timedelta(days=3))
+        await interview(env, persona_id)
+    # ほかのペルソナが話しかけても、それぞれの上限で数える
     assert (await env.speak("haru")).sent
     first = await env.speak("shizuku")
     assert first.sent
     # シズク(自発性 0.13)は1日1回: 返事のあと、間隔が過ぎても、同じローカル日にはもう話しかけない
     await env.engine.handle_turn(
-        USER, TurnInput(channel="cli", character_id="shizuku", text="うまくいったよ"), now=NOON + timedelta(minutes=5)
+        USER, TurnInput(channel="cli", persona_id="shizuku", text="うまくいったよ"), now=NOON + timedelta(minutes=5)
     )
     env.stores.expire_session(USER, "shizuku")
     env.talked("shizuku", NOON - timedelta(days=1))  # 間隔は満たしている
@@ -316,7 +316,7 @@ async def test_same_day_repeats_follow_the_conversation_up_to_the_limit():
         # 自発発話への返事でも、ユーザーから始めた会話でも、同じ(会話のあと、短い間隔で数える)
         # 短い相づちだと、会話の中でもハルが話題を振る(記憶を使う)ので、ふつうの長さの返事にする
         text = "今日は仕事が忙しかったけど、なんとか終わったよ"
-        await env.engine.handle_turn(USER, TurnInput(channel="cli", character_id="haru", text=text), now=at)
+        await env.engine.handle_turn(USER, TurnInput(channel="cli", persona_id="haru", text=text), now=at)
         env.stores.expire_session(USER, "haru")
 
     day = datetime(2026, 10, 12, 0, 0, tzinfo=UTC)  # 日本時間の 9:00
@@ -339,7 +339,7 @@ async def test_no_topic_means_no_speech():
     assert env.llm.histories == []
 
 
-async def test_low_initiative_character_speaks_only_to_follow_up():
+async def test_low_initiative_persona_speaks_only_to_follow_up():
     env = Env()
     env.allow()
     env.talked("shizuku", NOON - timedelta(days=3))
@@ -350,7 +350,7 @@ async def test_low_initiative_character_speaks_only_to_follow_up():
     assert (result.sent, result.topic_kind) == (True, "followup")
 
 
-async def test_high_initiative_character_brings_up_a_memory():
+async def test_high_initiative_persona_brings_up_a_memory():
     env = Env()
     env.allow()
     env.talked("haru", NOON - timedelta(days=3))
@@ -496,7 +496,7 @@ def test_api_settings_and_unseen_messages():
             return USER if subject == "me" else uuid.uuid5(uuid.NAMESPACE_OID, subject)
 
     env = Env()
-    client = TestClient(create_app(AppDeps(verifier=Verifier(), users=Users(), engine=env.engine, characters=env.stores)))
+    client = TestClient(create_app(AppDeps(verifier=Verifier(), users=Users(), engine=env.engine, personas=env.stores)))
     me, other = {"Authorization": "Bearer me"}, {"Authorization": "Bearer other"}
 
     # 既定はオフ。設定で変えられる
@@ -511,7 +511,7 @@ def test_api_settings_and_unseen_messages():
     env.llm.draft_text = "そういえば、面接どうだった?"
     result = asyncio.run(env.speak())
     (message,) = client.get("/v1/proactive", headers=me).json()["messages"]
-    assert (message["character_id"], message["name"], message["text"], message["turn_no"]) == (
+    assert (message["persona_id"], message["name"], message["text"], message["turn_no"]) == (
         "haru", "ハル", "そういえば、面接どうだった?", 1,
     )  # fmt: skip
     assert message["session_id"] == str(result.session_id)
@@ -538,20 +538,20 @@ async def test_plan_skips_quiet_hours_and_runner_counts_reasons():
         return [(USER, "haru", "Asia/Tokyo"), (USER, "shizuku", "America/New_York")]  # NY は 10/11 の 23時
 
     jobs = await plan_due(env.manager, SETTINGS, NOON, proactive_candidates=candidates)
-    assert [(j.kind, j.character_id) for j in jobs if j.kind == "proactive"] == [("proactive", "haru")]
+    assert [(j.kind, j.persona_id) for j in jobs if j.kind == "proactive"] == [("proactive", "haru")]
 
-    async def speaker(user_id, character_id, now):
-        return "ok" if character_id == "haru" else "quiet_hours"
+    async def speaker(user_id, persona_id, now):
+        return "ok" if persona_id == "haru" else "quiet_hours"
 
-    runner = JobRunner(env.manager, env.stores.get_character, SETTINGS, proactive=speaker)
-    done = await runner.run(Job("proactive", user_id=USER, character_id="haru"), NOON)
-    skipped = await runner.run(Job("proactive", user_id=USER, character_id="shizuku"), NOON)
+    runner = JobRunner(env.manager, env.stores.get_persona, SETTINGS, proactive=speaker)
+    done = await runner.run(Job("proactive", user_id=USER, persona_id="haru"), NOON)
+    skipped = await runner.run(Job("proactive", user_id=USER, persona_id="shizuku"), NOON)
     assert (done.status, done.counts) == ("done", {"proactive_sent": 1})
     assert skipped.counts == {"proactive_quiet_hours": 1}
-    assert Job.from_json(Job("proactive", user_id=USER, character_id="haru").to_json()).kind == "proactive"
+    assert Job.from_json(Job("proactive", user_id=USER, persona_id="haru").to_json()).kind == "proactive"
 
 
-async def test_important_memory_is_a_topic_even_without_character_preference():
+async def test_important_memory_is_a_topic_even_without_persona_preference():
     # 自発発話では、いまの会話との関連度の代わりに、記憶の重要度を使う(2026-11-22 のユーザーの決定)
     env = Env()
     env.allow()

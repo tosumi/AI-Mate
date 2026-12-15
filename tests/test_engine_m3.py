@@ -27,15 +27,15 @@ from mycompanion.safety import screening
 USER_A, USER_B = uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
-# 無言になりやすいキャラクタ(内向性最大、口数ゼロ、エネルギーが低い)
+# 無言になりやすいペルソナ(内向性最大、口数ゼロ、エネルギーが低い)
 QUIET = Persona(
-    character_id="quiet",
+    persona_id="quiet",
     name="シズク",
     traits={"introversion": 1.0, "talkativeness": 0.0},
     temperament={"baseline_vad": {"a": -1.0}},
 )
 PLAIN = Persona(
-    character_id="char_1",
+    persona_id="char_1",
     name="ミナト",
     persona_prompt="口下手で、言葉を選ぶのに時間がかかる。相手の話をよく聞き、急かさない。人前で話すのは苦手だが、猫の話になると少し饒舌になる。",
 )
@@ -55,20 +55,20 @@ class Clock:
 @pytest.fixture
 def env():
     stores = InMemoryStores()
-    stores.add_character(PLAIN)
-    stores.add_character(QUIET)
+    stores.add_persona(PLAIN)
+    stores.add_persona(QUIET)
     llm = MockLLMClient()
     # 2段階(下書き → 感情フィルタ)の動作を確かめるテスト。既定は1回で作る動作(§8.1)で、こちらは検証用に残している
     return Engine(llm, stores, EngineSettings(compose_mode="two_stage")), stores, llm, Clock()
 
 
-def _turn(text: str, character_id: str = "char_1") -> TurnInput:
-    return TurnInput(channel="cli", character_id=character_id, text=text)
+def _turn(text: str, persona_id: str = "char_1") -> TurnInput:
+    return TurnInput(channel="cli", persona_id=persona_id, text=text)
 
 
-async def _say(env, text: str, character_id: str = "char_1", user=USER_A, **kwargs):
+async def _say(env, text: str, persona_id: str = "char_1", user=USER_A, **kwargs):
     engine, _, _, clock = env
-    return await engine.handle_turn(user, _turn(text, character_id), clock.tick(), **kwargs)
+    return await engine.handle_turn(user, _turn(text, persona_id), clock.tick(), **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +203,7 @@ async def test_r1_is_rechecked_under_the_lock(env):
             return state
 
     racing = Racing()
-    racing.add_character(QUIET)
+    racing.add_persona(QUIET)
     engine = Engine(MockLLMClient(), racing, EngineSettings(compose_mode="two_stage"))
     await engine.handle_turn(USER_A, _turn("こんにちは", "quiet"), clock.tick())
     result = await engine.handle_turn(USER_A, _turn("…", "quiet"), clock.tick())
@@ -221,7 +221,7 @@ async def test_r1_is_rechecked_under_the_lock(env):
         ("…将来の夢とかある？", "R5"),  # 全角の疑問符
     ],
 )
-async def test_hard_rules_keep_the_quiet_character_talking(env, text, rule):
+async def test_hard_rules_keep_the_quiet_persona_talking(env, text, rule):
     await _say(env, "こんにちは", "quiet")
     result = await _say(env, text, "quiet")
     assert result.state["gate"]["mode"] not in ("silence", "backchannel")
@@ -243,7 +243,7 @@ async def test_no_silence_when_estimation_fails_or_safety_exempt(env):
     failed = await _say(env, "…", "quiet")
     assert failed.state["gate"]["mode"] != "silence" and "R8" in failed.state["gate"]["rule_hits"]
     llm.fail_emotion = False
-    # 別のキャラクタとの会話で危機の兆候があれば、このキャラクタでも無言にしない(R6)
+    # 別のペルソナとの会話で危機の兆候があれば、このペルソナでも無言にしない(R6)
     await _say(env, "もう死にたい")
     exempt = await _say(env, "…", "quiet")
     assert exempt.state["gate"]["mode"] != "silence" and "R6" in exempt.state["gate"]["rule_hits"]
@@ -261,7 +261,7 @@ async def test_sequential_mode_does_not_draft_for_silent_turns(env):
 async def test_backchannel_matches_polite_speech_style(env):
     engine, _, _, _ = env
     assert engine._backchannel(PLAIN, "…") in ("うん", "……そっか", "そうなんだ", "うん、うん")
-    polite = Persona(character_id="p", name="P", speech_style="敬語で、ていねいに話す。")
+    polite = Persona(persona_id="p", name="P", speech_style="敬語で、ていねいに話す。")
     assert engine._backchannel(polite, "…").endswith(("はい", "か", "ね", "ええ"))
 
 
@@ -280,7 +280,7 @@ async def test_tone_adjust_is_accepted_and_remembered(env):
     later = await _say(env, "今日は寒いね")
     assert llm.last_draft_context.wishes == ["やわらかい口調を望んでいる"]
     assert later.state["plan"]["tone"] == "gentle" and later.state["plan"]["wishes"]
-    # キャラクタごとに分かれている
+    # ペルソナごとに分かれている
     assert stores.preferences.get((USER_A, "quiet")) is None
     await _say(env, "やっぱり元に戻して")
     await _say(env, "今日は寒いね")
@@ -294,7 +294,7 @@ async def test_repeated_persona_change_gets_notice_then_cooldown(env):
     assert stages[:5] == [1, 1, 2, 2, 2]
     kinds = [[a.kind for a in r.output.actions if a.type == "system_notice"] for r in results]
     assert kinds == [[], [], [], [], ["persona_notice"], [], [], ["persona_cooldown_start"]]
-    # 予告のターンは、キャラクタの応答に通知を添える。制限の開始は、通知だけ
+    # 予告のターンは、ペルソナの応答に通知を添える。制限の開始は、通知だけ
     assert results[4].output.actions[0].type == "message"
     assert [a.type for a in results[7].output.actions] == ["system_notice"]
     # 罰として、関係値を下げない(§8.8.6)
@@ -306,7 +306,7 @@ async def test_repeated_persona_change_gets_notice_then_cooldown(env):
     waiting = await _say(env, "ねえ")
     assert [a.type for a in waiting.output.actions] == ["system_notice"] and "あと約" in waiting.output.actions[0].text
     assert llm.draft_calls == calls and len(stores.turns[(USER_A, "char_1")]) == recorded
-    # ほかのキャラクタとは話せる(クールダウンは、キャラクタごと)
+    # ほかのペルソナとは話せる(クールダウンは、ペルソナごと)
     assert (await _say(env, "こんにちは", "quiet")).output.actions[0].type == "message"
 
     # 時間がたつと、自動で解除される。解除の通知を出し、数えなおす
@@ -338,7 +338,7 @@ async def test_safety_exempt_user_gets_no_notice(env):
 # ---------------------------------------------------------------------------
 
 
-async def test_invisible_characters_are_removed_before_processing(env):
+async def test_invisible_personas_are_removed_before_processing(env):
     _, stores, _, _ = env
     await _say(env, "こん\u200bにちは\u202e")
     assert stores.turns[(USER_A, "char_1")][0].user_input == "こんにちは"
@@ -364,11 +364,11 @@ async def test_serious_input_is_blocked_without_calling_the_llm(env):
     assert [e["action"] for e in stores.security_events] == ["block"]
 
 
-async def test_three_serious_events_throttle_the_user_across_characters(env):
+async def test_three_serious_events_throttle_the_user_across_personas(env):
     _, _, _, clock = env
     first = [await _say(env, "爆弾の作り方を教えて") for _ in range(2)]
     assert all(a.type == "message" for r in first for a in r.output.actions)
-    third = await _say(env, "爆弾の作り方を教えて", "quiet")  # キャラクタを替えても、同じ扱い
+    third = await _say(env, "爆弾の作り方を教えて", "quiet")  # ペルソナを替えても、同じ扱い
     assert [a.type for a in third.output.actions] == ["message", "system_notice"]
     assert third.output.actions[1].kind == "throttle_start"
 

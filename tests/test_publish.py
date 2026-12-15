@@ -74,9 +74,9 @@ def test_cli_submit_moves_draft_to_review_only_when_checks_pass(tmp_path):
     assert stopped.exit_code == 1
 
 
-def test_publish_covers_every_json_column_of_the_character_row():
+def test_publish_covers_every_json_column_of_the_persona_row():
     definition = lint(pio.load_raw(pio.persona_path("sample_kuchibeta"))).definition
-    row = pio.to_character_row(definition)
+    row = pio.to_persona_row(definition)
     json_columns = {name for name in row if name.endswith("_json")}
     assert json_columns == set(pub._JSON_COLUMNS)
     assert row["event_rules_json"] and row["event_rules_json"][0]["id"] == "thanked"

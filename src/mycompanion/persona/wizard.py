@@ -5,7 +5,7 @@
   確認の質問・追加の質問を挟む(半動的)。
 - 性格タイプは、診断の質問(付録D)を各軸4問に絞って使う。境界に近い軸だけ、予備の質問を足す。
 - 人格の説明・話し方は、性格タイプの文体カードと回答から、決まった文の型で組み立てる(LLM は使わない)。
-- 想定するキャラクタについて答えてもらう。答える人自身の性格は扱わない(付録D.6)。
+- 想定するペルソナについて答えてもらう。答える人自身の性格は扱わない(付録D.6)。
 """
 
 from __future__ import annotations
@@ -447,13 +447,13 @@ def _speech_style(answers: dict[str, Any], name: str) -> str:
     return first + CALL_SENTENCES[call] + TONE_SENTENCES[tone] + ENDING_SENTENCES[ending]
 
 
-def build(character_id: str, name: str, answers: dict[str, Any]) -> Built:
+def build(persona_id: str, name: str, answers: dict[str, Any]) -> Built:
     """回答から定義を組み立てる。答えていない質問は、既定の回答として扱う。"""
     validate(answers)
     base, result = _base_personality(answers)
     type_id = base["type"] if base else DEFAULT_TYPE
     try:
-        definition = pio.new_definition(character_id, name, type_id, None)
+        definition = pio.new_definition(persona_id, name, type_id, None)
     except ValueError as exc:
         raise WizardError(str(exc)) from None
     if base:
@@ -490,7 +490,7 @@ def _codes(report: LintReport) -> set[str]:
     return {f.code for f in report.findings}
 
 
-def flow(character_id: str, name: str, answers: dict[str, Any]) -> list[Question]:
+def flow(persona_id: str, name: str, answers: dict[str, Any]) -> list[Question]:
     """いまの回答で、聞く質問の並び(答えたものを含む)。前の区切りの回答で、確認の質問・追加の質問が入る。"""
     validate(answers)
     questions: list[Question] = [ROLE, *TYPE_MAIN]
@@ -506,12 +506,12 @@ def flow(character_id: str, name: str, answers: dict[str, Any]) -> list[Question
                     questions.append(POLE[axis])
     questions += [*EXPRESSION_QUESTIONS, DISTANCE_QUESTION]
     sections_done = _answered(answers, questions)
-    report = lint(build(character_id, name, answers).definition) if sections_done else None
+    report = lint(build(persona_id, name, answers).definition) if sections_done else None
     if report is not None:
         questions += [FOLLOW_UPS[c] for c in EXPRESSION_FOLLOW_UPS if c in _codes(report) or FOLLOW_UPS[c].id in answers]
     questions += TEMPERAMENT_QUESTIONS
     if report is not None and _answered(answers, questions):
-        report = lint(build(character_id, name, answers).definition)
+        report = lint(build(persona_id, name, answers).definition)
         if "W07" in _codes(report) or FOLLOW_UPS["W07"].id in answers:
             questions.append(FOLLOW_UPS["W07"])
     questions += [LIKED, DISLIKED]
@@ -535,9 +535,9 @@ def acknowledged(answers: dict[str, Any]) -> list[str]:
     return codes
 
 
-def step(character_id: str, name: str, answers: dict[str, Any], finish: bool = False) -> dict[str, Any]:
+def step(persona_id: str, name: str, answers: dict[str, Any], finish: bool = False) -> dict[str, Any]:
     """次の質問を返す。すべて答えたか、`finish`(残りを既定の回答にする)なら、組み立てた定義を返す。"""
-    questions = flow(character_id, name, answers)
+    questions = flow(persona_id, name, answers)
     remaining = [q for q in questions if q.id not in answers]
     section_labels = dict(SECTIONS)
     out: dict[str, Any] = {
@@ -551,7 +551,7 @@ def step(character_id: str, name: str, answers: dict[str, Any], finish: bool = F
         question = remaining[0]
         out["question"] = question.view(name) | {"section_label": section_labels[question.section]}
         return out
-    built = build(character_id, name, answers)
+    built = build(persona_id, name, answers)
     out["done"] = True
     out["definition"] = built.definition
     out["acknowledged"] = acknowledged(answers)

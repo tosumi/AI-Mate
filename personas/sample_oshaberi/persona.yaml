@@ -1,5 +1,5 @@
 schema_version: 1
-character_id: sample_oshaberi
+persona_id: sample_oshaberi
 version: 0.1.0
 status: draft
 name: ハル
@@ -44,7 +44,7 @@ adaptation:
   - speech_endings
   - catchphrases
   - core_values
-  - character_name
+  - persona_name
 preferences:
 - topic: 爬虫類
   affinity: 0.7

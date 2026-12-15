@@ -21,12 +21,12 @@ from tests.test_simulate import AUTH, FakeUsers, FakeVerifier
 
 USER = uuid.uuid4()
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-PLAIN = Persona(character_id="char_1", name="ミナト")
+PLAIN = Persona(persona_id="char_1", name="ミナト")
 
 
 def _env():
     stores = InMemoryStores()
-    stores.add_character(PLAIN)
+    stores.add_persona(PLAIN)
     llm = MockLLMClient()
     return Engine(llm, stores, EngineSettings(), None), stores, llm
 
@@ -37,7 +37,7 @@ async def _say(engine, text, minutes=1, **kwargs):
     async def sink(kind, data):
         events.append((kind, data))
 
-    turn = TurnInput(channel="cli", character_id="char_1", text=text)
+    turn = TurnInput(channel="cli", persona_id="char_1", text=text)
     result = await engine.handle_turn(USER, turn, NOW + timedelta(minutes=minutes), events=sink, **kwargs)
     return result, events
 
@@ -74,9 +74,9 @@ async def test_no_streaming_in_crisis_or_two_stage():
 
 async def test_silence_sends_no_typing():
     stores = InMemoryStores()
-    quiet = Persona(character_id="char_1", name="シズク", traits={"introversion": 1.0, "talkativeness": 0.0},
+    quiet = Persona(persona_id="char_1", name="シズク", traits={"introversion": 1.0, "talkativeness": 0.0},
                     temperament={"baseline_vad": {"a": -1.0}})  # fmt: skip
-    stores.add_character(quiet)
+    stores.add_persona(quiet)
     engine = Engine(MockLLMClient(), stores, EngineSettings(), None)
     await _say(engine, "こんにちは")  # 最初のターンは無言にならない(R4)
     result, events = await _say(engine, "…", minutes=2)
@@ -86,10 +86,10 @@ async def test_silence_sends_no_typing():
 
 def _client(origins=()):
     stores = InMemoryStores()
-    stores.add_character(PLAIN)
+    stores.add_persona(PLAIN)
     deps = AppDeps(
         verifier=FakeVerifier(), users=FakeUsers(), engine=Engine(MockLLMClient(), stores, EngineSettings()),
-        characters=stores, env_name="dev", web_origins=origins,
+        personas=stores, env_name="dev", web_origins=origins,
     )  # fmt: skip
     return TestClient(create_app(deps))
 
@@ -104,7 +104,7 @@ def _parse(body: str) -> list[tuple[str, dict]]:
 
 def test_api_stream_sends_events_in_order():
     client = _client()
-    body = {"channel": "web", "character_id": "char_1", "text": "今日は猫と遊んだよ"}
+    body = {"channel": "web", "persona_id": "char_1", "text": "今日は猫と遊んだよ"}
     with client.stream("POST", "/v1/turns/stream", json=body, headers=AUTH) as response:
         assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
         events = _parse(response.read().decode("utf-8"))
@@ -115,11 +115,11 @@ def test_api_stream_sends_events_in_order():
     assert "".join(d["text"] for k, d in events if k == "delta") == message["text"]
     done = events[-1][1]
     assert done["turn_no"] == 1 and uuid.UUID(done["session_id"])
-    # 存在しないキャラクタは、逐次表示の中で error として返す
-    bad = {"channel": "web", "character_id": "nobody", "text": "やあ"}
+    # 存在しないペルソナは、逐次表示の中で error として返す
+    bad = {"channel": "web", "persona_id": "nobody", "text": "やあ"}
     with client.stream("POST", "/v1/turns/stream", json=bad, headers=AUTH) as response:
         errors = [d for k, d in _parse(response.read().decode("utf-8")) if k == "error"]
-    assert errors and errors[0]["code"] == "character_not_found" and errors[0]["status"] == 404
+    assert errors and errors[0]["code"] == "persona_not_found" and errors[0]["status"] == 404
 
 
 def test_cors_allows_only_the_web_origin():

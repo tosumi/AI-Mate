@@ -5,7 +5,7 @@
 好き嫌いシートは `likes`(`--try` で発話への反応を確認)、選択肢は `catalog list`。
 `suggest`、`explain`、LLM による検査は、まだない。
 
-ペルソナ定義は、ローカルの `personas/<character_id>/persona.yaml` に置く。
+ペルソナ定義は、ローカルの `personas/<persona_id>/persona.yaml` に置く。
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from mycompanion.persona.resolve import (
 )
 from mycompanion.state import appraisal, catalog
 
-app = typer.Typer(help="ペルソナ(キャラクタ)の設計", no_args_is_help=True)
+app = typer.Typer(help="ペルソナの設計", no_args_is_help=True)
 type_app = typer.Typer(help="性格タイプ(16プリセット)", no_args_is_help=True)
 app.add_typer(type_app, name="type")
 
@@ -53,8 +53,8 @@ def _fail(message: str, code: int = 1) -> typer.Exit:
     return typer.Exit(code)
 
 
-def _load(character_id: str, root: Path | None) -> tuple[Path, dict[str, Any]]:
-    path = pio.persona_path(character_id, root)
+def _load(persona_id: str, root: Path | None) -> tuple[Path, dict[str, Any]]:
+    path = pio.persona_path(persona_id, root)
     if not path.exists():
         raise _fail(f"ペルソナ定義が見つかりません: {path}")
     return path, pio.load_raw(path)
@@ -81,19 +81,19 @@ def _bar(value: float, width: int = 10) -> str:
 
 @app.command()
 def new(
-    character_id: str,
-    name: Annotated[str | None, typer.Option("--name", help="キャラクタの名前")] = None,
+    persona_id: str,
+    name: Annotated[str | None, typer.Option("--name", help="ペルソナの名前")] = None,
     type_id: Annotated[str, typer.Option("--type", help="性格タイプの ID(例: iaef)")] = "iaef",
     profile: Annotated[str | None, typer.Option("--profile", help="表出プロファイル(kuchibeta など)")] = None,
     wizard: Annotated[bool, typer.Option("--wizard", help="対話で、性格タイプの決め方を選ぶ")] = False,
     root: RootOption = None,
 ) -> None:
     """新しいペルソナ定義を作る。"""
-    path = pio.persona_path(character_id, root)
+    path = pio.persona_path(persona_id, root)
     if path.exists():
         raise _fail(f"すでに存在します: {path}")
     try:
-        raw = pio.new_definition(character_id, name or character_id, type_id, profile)
+        raw = pio.new_definition(persona_id, name or persona_id, type_id, profile)
     except ValueError as exc:
         raise _fail(str(exc), 2) from None
     pio.save_raw(path, raw)
@@ -104,7 +104,7 @@ def new(
         print("  2) 質問に答えて決める(24問、5分程度)")
         choice = input("> ").strip()
         if choice == "2":
-            _run_quiz(character_id, root, resume=False, answers_file=None, adopt=None)
+            _run_quiz(persona_id, root, resume=False, answers_file=None, adopt=None)
         else:
             _print_type_table(ptypes.all_types())
             chosen = input("タイプの ID > ").strip()
@@ -118,12 +118,12 @@ def new(
 def list_personas(root: RootOption = None, as_json: JsonOption = False) -> None:
     """ペルソナ定義の一覧。"""
     rows = []
-    for character_id in pio.list_ids(root):
-        raw = pio.load_raw(pio.persona_path(character_id, root))
+    for persona_id in pio.list_ids(root):
+        raw = pio.load_raw(pio.persona_path(persona_id, root))
         base = raw.get("base_personality") or {}
         rows.append(
             {
-                "character_id": character_id,
+                "persona_id": persona_id,
                 "name": raw.get("name"),
                 "type": base.get("type"),
                 "profile": (raw.get("profile") or {}).get("preset"),
@@ -136,14 +136,14 @@ def list_personas(root: RootOption = None, as_json: JsonOption = False) -> None:
         return
     for row in rows:
         print(
-            f"{row['character_id']:<24} {row['name'] or '':<8} {row['type'] or '-':<5} "
+            f"{row['persona_id']:<24} {row['name'] or '':<8} {row['type'] or '-':<5} "
             f"{row['profile'] or '-':<13} {row['status']} {row['version']}"
         )
 
 
 @app.command()
 def show(
-    character_id: str,
+    persona_id: str,
     derived: Annotated[bool, typer.Option("--derived", help="解決済みの値と、導出した嗜好を表示する")] = False,
     relationship: Annotated[
         str | None, typer.Option("--relationship", help="関係値ごとの実効値を表示する(例: -20,-10,0,10,20)")
@@ -152,7 +152,7 @@ def show(
     as_json: JsonOption = False,
 ) -> None:
     """ペルソナ定義の内容を表示する。"""
-    _, raw = _load(character_id, root)
+    _, raw = _load(persona_id, root)
     if not derived and relationship is None:
         print(json.dumps(raw, ensure_ascii=False, indent=2, default=str) if as_json else pio.dump(raw))
         return
@@ -186,7 +186,7 @@ def show(
     if as_json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
-    print(f"{definition.name}({definition.character_id})  性格タイプ: {definition.base_personality.type}")
+    print(f"{definition.name}({definition.persona_id})  性格タイプ: {definition.base_personality.type}")
     print("解決済みの値(基準値 = 関係値0のとき)。括弧内は、性格タイプの既定値:")
     for key, value in result["traits"].items():
         print(f"  {key:<26} {value:.2f}  ({defaults[key]:.2f})")
@@ -204,12 +204,12 @@ def show(
 
 @app.command("set")
 def set_values(
-    character_id: str,
+    persona_id: str,
     assignments: Annotated[list[str], typer.Argument(help="キー=値(例: profile.deltas.talkativeness=-0.1)")],
     root: RootOption = None,
 ) -> None:
     """パラメータを設定する。設定のあと、検査を実行する。"""
-    path, raw = _load(character_id, root)
+    path, raw = _load(persona_id, root)
     for assignment in assignments:
         if "=" not in assignment:
             raise _fail(f"キー=値 の形式で指定してください: {assignment}", 2)
@@ -224,9 +224,9 @@ def set_values(
 
 
 @app.command()
-def validate(character_id: str, root: RootOption = None, as_json: JsonOption = False) -> None:
+def validate(persona_id: str, root: RootOption = None, as_json: JsonOption = False) -> None:
     """整合性チェック(lint)を実行する。エラーがあると、終了コード 1 を返す。"""
-    _, raw = _load(character_id, root)
+    _, raw = _load(persona_id, root)
     report = lint(raw)
     if as_json:
         print(
@@ -321,11 +321,11 @@ def type_compare(first: str, second: str) -> None:
 
 
 @type_app.command("set")
-def type_set(character_id: str, type_id: str, root: RootOption = None) -> None:
+def type_set(persona_id: str, type_id: str, root: RootOption = None) -> None:
     """プリセットから性格タイプを設定する(方式A)。"""
     if not ptypes.is_type_id(type_id):
         raise _fail(f"16タイプの ID ではありません: {type_id}", 2)
-    path, raw = _load(character_id, root)
+    path, raw = _load(persona_id, root)
     _set_type(path, raw, type_id)
     _print_findings(lint(raw))
 
@@ -344,7 +344,7 @@ def _ask_answers(session_path: Path, answers: dict[str, int]) -> dict[str, int] 
             index += 1
             continue
         position = sum(1 for q in questions[: index + 1] if q.axis == question.axis)
-        print(f"\n[{ptypes.AXIS_NAMES[question.axis]} {position}/6] このキャラクタは、{question.text}")
+        print(f"\n[{ptypes.AXIS_NAMES[question.axis]} {position}/6] このペルソナは、{question.text}")
         reply = input("> ").strip().lower()
         if reply == "q":
             session_path.write_text(yaml.safe_dump({"answers": answers}, allow_unicode=True), encoding="utf-8")
@@ -384,9 +384,9 @@ def _print_quiz_result(result: quiz.QuizResult) -> None:
 
 
 def _run_quiz(
-    character_id: str, root: Path | None, resume: bool, answers_file: Path | None, adopt: str | None
+    persona_id: str, root: Path | None, resume: bool, answers_file: Path | None, adopt: str | None
 ) -> None:
-    path, raw = _load(character_id, root)
+    path, raw = _load(persona_id, root)
     session_path = path.parent / "quiz_session.yaml"
     interactive = answers_file is None
     tiebreak_choice: dict[str, str] = {}
@@ -411,7 +411,7 @@ def _run_quiz(
     if interactive:
         for axis in [a for a, r in result.axes.items() if r.borderline and not r.used_tiebreak]:
             for question in quiz.tiebreak_questions(axis):
-                print(f"\n[{ptypes.AXIS_NAMES[axis]} 予備] このキャラクタは、{question.text}")
+                print(f"\n[{ptypes.AXIS_NAMES[axis]} 予備] このペルソナは、{question.text}")
                 reply = input("> ").strip()
                 if reply in ("1", "2", "3", "4", "5"):
                     answers[question.id] = int(reply)
@@ -443,16 +443,16 @@ def _run_quiz(
 
 @type_app.command("quiz")
 def type_quiz(
-    character_id: str,
+    persona_id: str,
     resume: Annotated[bool, typer.Option("--resume", help="中断した診断を再開する")] = False,
     answers: Annotated[Path | None, typer.Option("--answers", help="回答のファイル(非対話)")] = None,
     adopt: Annotated[str | None, typer.Option("--adopt", help="採用方法: preset / scores")] = None,
     root: RootOption = None,
 ) -> None:
-    """質問による診断で、性格タイプを決める(方式B)。想定するキャラクタについて答える。"""
+    """質問による診断で、性格タイプを決める(方式B)。想定するペルソナについて答える。"""
     if adopt not in (None, "preset", "scores"):
         raise _fail("--adopt は preset か scores を指定してください。", 2)
-    _run_quiz(character_id, root, resume, answers, adopt)
+    _run_quiz(persona_id, root, resume, answers, adopt)
 
 
 def _run_live(job: Any) -> Any:
@@ -475,7 +475,7 @@ def _run_live(job: Any) -> Any:
 
 @app.command()
 def simulate(
-    character_id: Annotated[str | None, typer.Argument(help="キャラクタのID(--sweep のときは不要)")] = None,
+    persona_id: Annotated[str | None, typer.Argument(help="ペルソナのID(--sweep のときは不要)")] = None,
     scenario: Annotated[
         str | None, typer.Option("--scenario", help="実行するシナリオ(例: S1,S2)。省略時は、すべて")
     ] = None,
@@ -529,15 +529,15 @@ def simulate(
             raise typer.Exit(1)
         return
 
-    if character_id is None:
-        raise _fail("キャラクタのIDを指定してください(全数確認は --sweep types)。", 2)
-    _, raw = _load(character_id, root)
+    if persona_id is None:
+        raise _fail("ペルソナのIDを指定してください(全数確認は --sweep types)。", 2)
+    _, raw = _load(persona_id, root)
     lint_report = lint(raw)
     if lint_report.definition is None or not lint_report.ok:
         _print_findings(lint_report)
         raise _fail("定義にエラーがあるため、シミュレーションを実行できません。")
     persona = sim.persona_from_definition(lint_report.definition)
-    scenarios = sim.scenarios_for(character_id, root)
+    scenarios = sim.scenarios_for(persona_id, root)
     if scenario:
         wanted = [name.strip() for name in scenario.split(",") if name.strip()]
         unknown = [name for name in wanted if name not in {s.id for s in scenarios}]
@@ -573,8 +573,8 @@ def simulate(
                 {"relationship": start, "modes": distribution, "scenarios": [r.as_dict() for r in reports]}
             )
             continue
-        title = "キャラクタの初期値" if start is None else f"{start:+.0f}"
-        print(f"# {lint_report.definition.name}({character_id})  開始時の関係値: {title}\n")
+        title = "ペルソナの初期値" if start is None else f"{start:+.0f}"
+        print(f"# {lint_report.definition.name}({persona_id})  開始時の関係値: {title}\n")
         for report in reports:
             for line in sim.render_report(report):
                 print(line)
@@ -589,7 +589,7 @@ def simulate(
 
 
 def _admin_connection() -> Any:
-    """キャラクタ定義を変更するための接続(テーブルの所有者。`az login` 済みであること)。"""
+    """ペルソナ定義を変更するための接続(テーブルの所有者。`az login` 済みであること)。"""
     import psycopg
 
     from mycompanion.config import ConfigError, PostgresConfig
@@ -605,14 +605,14 @@ def _admin_connection() -> Any:
     )  # fmt: skip
 
 
-def _checked(character_id: str, root: Path | None) -> tuple[Path, dict[str, Any], LintReport, list[Any]]:
+def _checked(persona_id: str, root: Path | None) -> tuple[Path, dict[str, Any], LintReport, list[Any]]:
     """定義を読み、lint と、標準・専用シナリオ(`mock`)を実行する。"""
-    path, raw = _load(character_id, root)
+    path, raw = _load(persona_id, root)
     report = lint(raw)
     scenarios: list[Any] = []
     if report.definition is not None and report.ok:
         persona = sim.persona_from_definition(report.definition)
-        scenarios = asyncio.run(sim.run_scenarios(persona, sim.scenarios_for(character_id, root)))
+        scenarios = asyncio.run(sim.run_scenarios(persona, sim.scenarios_for(persona_id, root)))
     return path, raw, report, scenarios
 
 
@@ -625,9 +625,9 @@ def _stop(reasons: list[str], action: str) -> None:
 
 
 @app.command()
-def submit(character_id: str, root: RootOption = None) -> None:
+def submit(persona_id: str, root: RootOption = None) -> None:
     """レビューに提出する(draft → review)。lint にエラーがなく、シナリオが合格していること。"""
-    path, raw, report, scenarios = _checked(character_id, root)
+    path, raw, report, scenarios = _checked(persona_id, root)
     _stop(pub.blocking_reasons(str(raw.get("status", "draft")), report, scenarios, for_publish=False), "提出")
     raw["status"] = "review"
     pio.save_raw(path, raw)
@@ -639,7 +639,7 @@ def submit(character_id: str, root: RootOption = None) -> None:
 
 @app.command("publish")
 def publish_persona(
-    character_id: str,
+    persona_id: str,
     version: Annotated[str, typer.Option("--version", help="公開するバージョン(X.Y.Z)")],
     reviewer: Annotated[str | None, typer.Option("--reviewer", help="レビュー担当者")] = None,
     notes: Annotated[str | None, typer.Option("--notes", help="確認のメモ(警告があるときは必須)")] = None,
@@ -647,7 +647,7 @@ def publish_persona(
     root: RootOption = None,
 ) -> None:
     """公開する(review → published)。公開した版は不変で、変更は新しい版として作る。"""
-    path, raw, report, scenarios = _checked(character_id, root)
+    path, raw, report, scenarios = _checked(persona_id, root)
     _stop(pub.blocking_reasons(str(raw.get("status", "draft")), report, scenarios, reviewer, notes, designer), "公開")
     assert report.definition is not None and reviewer is not None
     passed = sum(1 for r in scenarios if r.ok)
@@ -661,37 +661,37 @@ def publish_persona(
     raw["status"], raw["version"] = "published", version
     raw["review"] = {"reviewer": reviewer, "reviewed_at": datetime.now(UTC).isoformat(), "notes": notes}
     pio.save_raw(path, raw)
-    print(f"公開しました: {character_id} {info.label}(内部の版 {info.version})。")
+    print(f"公開しました: {persona_id} {info.label}(内部の版 {info.version})。")
     print("次に変更するときは、`companion persona set` で編集してから、新しいバージョンで提出・公開してください。")
 
 
 @app.command()
 def rollback(
-    character_id: str,
+    persona_id: str,
     to: Annotated[str, typer.Option("--to", help="戻す先のバージョン(X.Y.Z)")],
 ) -> None:
     """以前の公開バージョンに戻す。関係値や記憶などの、ユーザーの状態は保持される。"""
     try:
         with _admin_connection() as conn:
-            info = pub.rollback(conn, character_id, to)
+            info = pub.rollback(conn, persona_id, to)
     except pub.PublishError as exc:
         raise _fail(str(exc)) from None
-    print(f"戻しました: {character_id} は {info.label} が公開版です(それより新しい版は、非推奨にしました)。")
+    print(f"戻しました: {persona_id} は {info.label} が公開版です(それより新しい版は、非推奨にしました)。")
 
 
 @app.command()
-def deprecate(character_id: str) -> None:
+def deprecate(persona_id: str) -> None:
     """非推奨にする。会話では、使えなくなる。"""
     with _admin_connection() as conn:
-        count = pub.deprecate(conn, character_id)
-    print(f"非推奨にしました: {character_id}({count}件の版)。" if count else "公開中の版は、ありません。")
+        count = pub.deprecate(conn, persona_id)
+    print(f"非推奨にしました: {persona_id}({count}件の版)。" if count else "公開中の版は、ありません。")
 
 
 @app.command("versions")
-def list_versions(character_id: str, as_json: JsonOption = False) -> None:
+def list_versions(persona_id: str, as_json: JsonOption = False) -> None:
     """登録されている版の一覧。"""
     with _admin_connection() as conn:
-        items = pub.versions(conn, character_id)
+        items = pub.versions(conn, persona_id)
     if as_json:
         print(json.dumps([{"version": v.version, "label": v.label, "status": v.status} for v in items], ensure_ascii=False))
         return
@@ -702,11 +702,11 @@ def list_versions(character_id: str, as_json: JsonOption = False) -> None:
 
 
 @app.command("diff")
-def diff_versions(character_id: str, first: str, second: str) -> None:
+def diff_versions(persona_id: str, first: str, second: str) -> None:
     """2つの版の差分を表示する。"""
     try:
         with _admin_connection() as conn:
-            changes = pub.diff(conn, character_id, first, second)
+            changes = pub.diff(conn, persona_id, first, second)
     except pub.PublishError as exc:
         raise _fail(str(exc)) from None
     if not changes:
@@ -775,7 +775,7 @@ def _sheet_rows(definition: Any) -> list[dict[str, Any]]:
 
 @app.command()
 def likes(
-    character_id: str,
+    persona_id: str,
     try_text: Annotated[
         str | None, typer.Option("--try", help="発話を1つ入力して、各項目の照合と、発火の有無を確認する(LLM を1回呼ぶ)")
     ] = None,
@@ -784,7 +784,7 @@ def likes(
     as_json: JsonOption = False,
 ) -> None:
     """好き嫌いシートの内容と、解決後の反応を表示する。`--try` で、発話への反応を確認する。"""
-    _, raw = _load(character_id, root)
+    _, raw = _load(persona_id, root)
     report = lint(raw)
     if report.definition is None or not report.ok:
         _print_findings(report)
@@ -795,7 +795,7 @@ def likes(
         if as_json:
             print(json.dumps({"likes_dislikes": raw.get("likes_dislikes"), "resolved": rows}, ensure_ascii=False, indent=2))
             return
-        print(f"{definition.name}({definition.character_id})の好き嫌いシート")
+        print(f"{definition.name}({definition.persona_id})の好き嫌いシート")
         if not rows:
             print("  (何も選ばれていません。`companion persona catalog list` で選択肢を確認できます)")
         for row in rows:

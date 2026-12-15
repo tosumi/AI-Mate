@@ -334,7 +334,7 @@ class EngineSettings(BaseModel):
     session_gap_min_days_floor: int = Field(default=3, ge=1)  # 「久しぶり」の日数の下限(ペルソナで下げられない)
     negative_act_no_silence_turns: int = Field(default=1, ge=1)  # R9: 敵意を受けたターンから、無言にしないターン数
 
-    # 好き嫌いシート由来の話題ルール(§7.1 の③。全キャラクタ共通)
+    # 好き嫌いシート由来の話題ルール(§7.1 の③。全ペルソナ共通)
     sheet_rules_enabled: bool = True  # false なら、シート由来のルールを評価しない(切り戻し用)
     sheet_relevance_min: float = Field(default=0.5, ge=0.0, le=1.0)  # 発火させる関連度の下限
     sheet_like_polarity_min: float = Field(default=0.3, ge=-1.0, le=1.0)  # 好き: 文脈の極性の下限
@@ -367,7 +367,7 @@ class EngineSettings(BaseModel):
     topic_followup_weight: float = Field(default=0.3, ge=0.0)  # b6: 経過の適合(過ぎてからの日数が短いほど高い)
 
     # 関係をたどる連想(§9.13 の第3段階)
-    association_enabled: bool = True  # false なら、キャラクタは連想で話題を移さない(切り戻し用)
+    association_enabled: bool = True  # false なら、ペルソナは連想で話題を移さない(切り戻し用)
     association_weight: float = Field(default=0.5, ge=0.0)  # b7: 話題のスコアへの、連想の強さの重み
 
     # 個人情報(§11.3、§13.3)
@@ -426,8 +426,8 @@ class EngineSettings(BaseModel):
     # 想起・再活性化(§9.9、§9.10)
     recall_activation_half_life_days: float = Field(default=14, gt=0)
     recall_weight_user: float = Field(default=1.0, ge=0.0)
-    recall_weight_character: float = Field(default=0.5, ge=0.0)
-    recall_character_requires_engagement: bool = True
+    recall_weight_persona: float = Field(default=0.5, ge=0.0)
+    recall_persona_requires_engagement: bool = True
     activation_preference_gain: float = Field(default=0.5, ge=0.0)
     memory_preference_weight: float = Field(default=0.2, ge=0.0)  # λ5
     memory_activation_weight: float = Field(default=0.2, ge=0.0)  # λ6
@@ -454,7 +454,7 @@ class EngineSettings(BaseModel):
     # (2026-11-21 のユーザーの決定。案A。ユーザーから始めた会話のあとも、こちらを使う)
     proactive_repeat_base_hours: float = Field(default=3.0, gt=0.0)
     proactive_relationship_boost: float = Field(default=0.2, ge=0.0, lt=1.0)  # 関係値 +20 で間隔を短くする割合
-    # 1日の上限は、キャラクタごと。自発性で1〜3回(下限 + round((上限 − 下限) × initiative))。2026-11-21 のユーザーの決定
+    # 1日の上限は、ペルソナごと。自発性で1〜3回(下限 + round((上限 − 下限) × initiative))。2026-11-21 のユーザーの決定
     proactive_daily_min: int = Field(default=1, ge=0)
     proactive_daily_max: int = Field(default=3, ge=0)
     proactive_max_unanswered: int = Field(default=1, ge=1)  # 返事のない自発発話の連続の上限(追撃の上限)

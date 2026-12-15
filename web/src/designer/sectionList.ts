@@ -19,7 +19,7 @@ export const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
 
 // 検査の結果の場所(lint の path)から、設定の項目を決める(先頭の鍵で決まる)
 const SECTION_BY_KEY: Record<string, SectionId> = {
-  character_id: "basic", name: "basic", version: "basic", status: "basic", concept: "basic", schema_version: "basic",
+  persona_id: "basic", name: "basic", version: "basic", status: "basic", concept: "basic", schema_version: "basic",
   base_personality: "type",
   profile: "expression", overrides: "expression", initial_relationship: "expression", adaptation: "expression",
   temperament: "temperament", silence_policy: "temperament",

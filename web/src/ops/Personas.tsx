@@ -1,10 +1,10 @@
-// キャラクタの設計・公開(運営者の画面。本体仕様書 §15.1 の M10 の手順4)。
+// ペルソナの設計・公開(運営者の画面。本体仕様書 §15.1 の M10 の手順4)。
 // - 版の一覧: 公開中・非推奨の版、版どうしの差分、ロールバック・非推奨(承認者)。
 // - 提出・試す: YAML を開いて検査し、提出する(設計者)。実際のモデルで話してみる・シミュレーションする(DB に書かない)。
 // - レビュー: 承認待ちの提出を確かめ、承認して公開する・差し戻す(承認者。提出した本人は承認できない)。
 
 import { useCallback, useEffect, useState } from "react";
-import type { Inspection, OpsApi, PersonaCharacter, PersonaSubmission, PreviewAction, SubmissionDetail } from "./api";
+import type { Inspection, OpsApi, PersonaEntry, PersonaSubmission, PreviewAction, SubmissionDetail } from "./api";
 import { formatTime } from "./labels";
 
 type View = "versions" | "submit" | "review";
@@ -40,12 +40,12 @@ export function Personas({ api, permissions }: { api: OpsApi; permissions: strin
 // --- 版の一覧 ------------------------------------------------------------------------------------
 
 function Versions({ api, canPublish }: { api: OpsApi; canPublish: boolean }) {
-  const [characters, setCharacters] = useState<PersonaCharacter[] | null>(null);
+  const [personas, setPersonas] = useState<PersonaEntry[] | null>(null);
   const [message, setMessage] = useState("");
   const [diff, setDiff] = useState<{ title: string; changes: { path: string; before: unknown; after: unknown }[] } | null>(null);
   const load = useCallback(async () => {
     try {
-      setCharacters((await api.personas()).characters);
+      setPersonas((await api.personas()).personas);
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -67,13 +67,13 @@ function Versions({ api, canPublish }: { api: OpsApi; canPublish: boolean }) {
   return (
     <>
       {message && <p role="status">{message}</p>}
-      {characters === null && !message && <p aria-busy="true">読み込んでいます…</p>}
-      {characters?.length === 0 && <p className="ops-muted">登録されているキャラクタはありません。</p>}
-      {characters?.map((c) => {
+      {personas === null && !message && <p aria-busy="true">読み込んでいます…</p>}
+      {personas?.length === 0 && <p className="ops-muted">登録されているペルソナはありません。</p>}
+      {personas?.map((c) => {
         const published = c.versions.find((v) => v.status === "published");
         return (
-          <article key={c.character_id} className="ops-panel">
-            <h3>{c.name}({c.character_id})</h3>
+          <article key={c.persona_id} className="ops-panel">
+            <h3>{c.name}({c.persona_id})</h3>
             <div className="ops-table-wrap">
               <table className="ops-table">
                 <thead><tr><th scope="col">版</th><th scope="col">状況</th><th scope="col">登録</th><th scope="col">操作</th></tr></thead>
@@ -89,16 +89,16 @@ function Versions({ api, canPublish }: { api: OpsApi; canPublish: boolean }) {
                           {previous && (
                             <button onClick={async () => {
                               try {
-                                const r = await api.personaDiff(c.character_id, previous.version, v.version);
-                                setDiff({ title: `${c.character_id}: ${previous.version_label} → ${v.version_label}`, changes: r.changes });
+                                const r = await api.personaDiff(c.persona_id, previous.version, v.version);
+                                setDiff({ title: `${c.persona_id}: ${previous.version_label} → ${v.version_label}`, changes: r.changes });
                               } catch (e) {
                                 setMessage((e as Error).message);
                               }
                             }}>前の版との差分</button>
                           )}
                           {canPublish && v.status === "deprecated" && v.version_label && (
-                            <button onClick={() => window.confirm(`${c.character_id} を ${v.version_label} に戻します。それより新しい公開版は非推奨になります。よろしいですか?`) &&
-                              void act(async () => `戻しました(内部の版 ${(await api.rollbackPersona(c.character_id, v.version_label!)).published_version})。`)}>この版に戻す</button>
+                            <button onClick={() => window.confirm(`${c.persona_id} を ${v.version_label} に戻します。それより新しい公開版は非推奨になります。よろしいですか?`) &&
+                              void act(async () => `戻しました(内部の版 ${(await api.rollbackPersona(c.persona_id, v.version_label!)).published_version})。`)}>この版に戻す</button>
                           )}
                         </td>
                       </tr>
@@ -108,8 +108,8 @@ function Versions({ api, canPublish }: { api: OpsApi; canPublish: boolean }) {
               </table>
             </div>
             {canPublish && published && (
-              <button className="ops-danger" onClick={() => window.confirm(`${c.character_id} を非推奨にします。会話で使えなくなります。よろしいですか?`) &&
-                void act(async () => `非推奨にしました(${(await api.deprecatePersona(c.character_id)).deprecated}件)。`)}>非推奨にする</button>
+              <button className="ops-danger" onClick={() => window.confirm(`${c.persona_id} を非推奨にします。会話で使えなくなります。よろしいですか?`) &&
+                void act(async () => `非推奨にしました(${(await api.deprecatePersona(c.persona_id)).deprecated}件)。`)}>非推奨にする</button>
             )}
           </article>
         );
@@ -207,7 +207,7 @@ function SubmitAndPreview({ api, canSubmit, canPreview }: { api: OpsApi; canSubm
       {busy && <p aria-busy="true">検査しています…</p>}
       {message && <p role="alert" className="ops-error">{message}</p>}
       {definition && (
-        <p><strong>{String(definition.name ?? "")}</strong>({String(definition.character_id ?? "")}・版 {String(definition.version ?? "")})・{fileName}</p>
+        <p><strong>{String(definition.name ?? "")}</strong>({String(definition.persona_id ?? "")}・版 {String(definition.version ?? "")})・{fileName}</p>
       )}
       {inspection && <InspectionView inspection={inspection} />}
       {definition && canSubmit && (
@@ -228,7 +228,7 @@ function SubmitAndPreview({ api, canSubmit, canPreview }: { api: OpsApi; canSubm
 
 function LivePreview({ api, definition }: { api: OpsApi; definition: Record<string, unknown> }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [log, setLog] = useState<{ who: "user" | "character"; text: string }[]>([]);
+  const [log, setLog] = useState<{ who: "user" | "persona"; text: string }[]>([]);
   const [text, setText] = useState("");
   const [scenarios, setScenarios] = useState<{ id: string; title: string }[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -237,7 +237,7 @@ function LivePreview({ api, definition }: { api: OpsApi; definition: Record<stri
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.previewScenarios(String(definition.character_id ?? "")).then((r) => setScenarios(r.scenarios), () => undefined);
+    api.previewScenarios(String(definition.persona_id ?? "")).then((r) => setScenarios(r.scenarios), () => undefined);
     setSessionId(null);
     setLog([]);
   }, [api, definition]);
@@ -250,7 +250,7 @@ function LivePreview({ api, definition }: { api: OpsApi; definition: Record<stri
       <h3>実際のモデルで試す</h3>
       <p className="ops-muted">Azure OpenAI を呼びます(費用がかかります)。会話は画面とサーバーのメモリの中だけで、記録・記憶には残りません。1時間に 60 回まで。</p>
       <div className="ops-chat" aria-label="試しの会話" aria-live="polite">
-        {log.map((m, i) => <p key={i} className={`ops-bubble ${m.who}`}>{m.who === "user" ? "あなた: " : "キャラクタ: "}{m.text}</p>)}
+        {log.map((m, i) => <p key={i} className={`ops-bubble ${m.who}`}>{m.who === "user" ? "あなた: " : "ペルソナ: "}{m.text}</p>)}
       </div>
       <form className="ops-chat-input" onSubmit={async (e) => {
         e.preventDefault();
@@ -263,7 +263,7 @@ function LivePreview({ api, definition }: { api: OpsApi; definition: Record<stri
         try {
           const r = await api.previewChat(definition, sessionId, sent);
           setSessionId(r.session_id);
-          setLog((l) => [...l, { who: "character", text: describe(r.actions) }]);
+          setLog((l) => [...l, { who: "persona", text: describe(r.actions) }]);
         } catch (err) {
           setMessage((err as Error).message);
         } finally {
@@ -344,12 +344,12 @@ function Review({ api, canPublish }: { api: OpsApi; canPublish: boolean }) {
           {rows?.length === 0 && <p className="ops-muted">該当する提出はありません。</p>}
           {rows && rows.length > 0 && (
             <table className="ops-table">
-              <thead><tr><th scope="col">提出</th><th scope="col">キャラクタ</th><th scope="col">版</th><th scope="col">提出者</th></tr></thead>
+              <thead><tr><th scope="col">提出</th><th scope="col">ペルソナ</th><th scope="col">版</th><th scope="col">提出者</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.submission_id} className={selected === r.submission_id ? "selected" : undefined}>
-                    <td><button className="link" aria-label={`${r.character_id} ${r.version_label} の提出を開く`} onClick={() => setSelected(r.submission_id)}>{formatTime(r.submitted_at)}</button></td>
-                    <td>{r.name}({r.character_id})</td>
+                    <td><button className="link" aria-label={`${r.persona_id} ${r.version_label} の提出を開く`} onClick={() => setSelected(r.submission_id)}>{formatTime(r.submitted_at)}</button></td>
+                    <td>{r.name}({r.persona_id})</td>
                     <td>{r.version_label}</td>
                     <td><code>{r.submitted_by.slice(0, 8)}</code></td>
                   </tr>
@@ -376,7 +376,7 @@ function SubmissionView({ api, id, canPublish, onDone }: { api: OpsApi; id: stri
   const errors = detail.lint_json.filter((f) => f.level === "error");
   return (
     <aside className="ops-detail" aria-label="提出の詳細">
-      <h3>{String(detail.definition.name ?? "")}({detail.character_id})版 {detail.version_label}</h3>
+      <h3>{String(detail.definition.name ?? "")}({detail.persona_id})版 {detail.version_label}</h3>
       <dl className="ops-dl">
         <dt>状況</dt><dd>{STATUS[detail.status] ?? detail.status}</dd>
         <dt>提出</dt><dd>{formatTime(detail.submitted_at)}(<code>{detail.submitted_by.slice(0, 8)}</code>)</dd>
@@ -400,7 +400,7 @@ function SubmissionView({ api, id, canPublish, onDone }: { api: OpsApi; id: stri
               setMessage("");
               try {
                 const r = await api.approvePersona(id, notes);
-                setMessage(`公開しました(${r.character_id} ${r.version_label}、内部の版 ${r.published_version})。`);
+                setMessage(`公開しました(${r.persona_id} ${r.version_label}、内部の版 ${r.published_version})。`);
                 onDone();
               } catch (e) {
                 setMessage((e as Error).message);

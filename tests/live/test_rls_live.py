@@ -34,17 +34,17 @@ async def _count(db: Database, scope: Scope) -> int:
         return row[0]
 
 
-async def test_memory_is_isolated_by_user_and_character(db):
+async def test_memory_is_isolated_by_user_and_persona(db):
     user_a, user_b = await _new_user(db), await _new_user(db)
     try:
         async with db.scoped_transaction(Scope(user_a, "char_1")) as conn:
             await conn.execute(
-                "INSERT INTO memory (user_id, character_id, tier, kind, summary) "
+                "INSERT INTO memory (user_id, persona_id, tier, kind, summary) "
                 "VALUES (%s, 'char_1', 'short', 'episodic', 'テスト用の記憶')",
                 (user_a,),
             )
         assert await _count(db, Scope(user_a, "char_1")) == 1
-        # 同じユーザーの別のキャラクタ、別のユーザー、スコープなしでは見えない
+        # 同じユーザーの別のペルソナ、別のユーザー、スコープなしでは見えない
         assert await _count(db, Scope(user_a, "char_2")) == 0
         assert await _count(db, Scope(user_b, "char_1")) == 0
         assert await _count(db, Scope(user_a, None)) == 0
@@ -59,15 +59,15 @@ async def test_cannot_write_into_another_scope(db):
             async with db.scoped_transaction(Scope(user_a, "char_1")) as conn:
                 # 他のユーザーの行として書き込もうとすると、データベースが拒否する
                 await conn.execute(
-                    "INSERT INTO memory (user_id, character_id, tier, kind, summary) "
+                    "INSERT INTO memory (user_id, persona_id, tier, kind, summary) "
                     "VALUES (%s, 'char_1', 'short', 'episodic', '偽装')",
                     (user_b,),
                 )
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             async with db.scoped_transaction(Scope(user_a, "char_1")) as conn:
                 await conn.execute(
-                    "INSERT INTO memory (user_id, character_id, tier, kind, summary) "
-                    "VALUES (%s, 'char_2', 'short', 'episodic', '別キャラクタへの書き込み')",
+                    "INSERT INTO memory (user_id, persona_id, tier, kind, summary) "
+                    "VALUES (%s, 'char_2', 'short', 'episodic', '別ペルソナへの書き込み')",
                     (user_a,),
                 )
     finally:

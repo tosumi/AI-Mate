@@ -197,7 +197,7 @@ def test_length_follows_effective_talkativeness():
 
 
 def test_user_need_takes_priority_over_talkativeness():
-    # おしゃべりのキャラクタでも、ユーザーが落ち込んでいるときは長文にしない
+    # おしゃべりのペルソナでも、ユーザーが落ち込んでいるときは長文にしない
     chatty = effective_traits(replace(TRAITS, talkativeness=0.95), 0.0, 0.6)
     sad = _estimate(categories={"sadness": 0.8}, vad={"valence": -0.7, "arousal": -0.3}, needs=["listen"])
     assert _plan(sad, effective=chatty).length == "medium"
@@ -215,7 +215,7 @@ def test_expression_needs_threshold_and_is_capped():
 
 
 def test_expression_is_restrained_when_user_is_troubled():
-    # ユーザーのニーズ > キャラクタの感情表出(§7.2)
+    # ユーザーのニーズ > ペルソナの感情表出(§7.2)
     strong = EmotionVector()
     strong.categories["sadness"] = 0.95
     sad = _estimate(categories={"sadness": 0.8}, vad={"valence": -0.7}, needs=["listen"])
@@ -235,10 +235,10 @@ def test_persona_request_strategies(kind, strategy):
     assert _plan(estimate).strategy == strategy
 
 
-def test_counted_request_deflects_in_character_by_stage():
+def test_counted_request_deflects_in_persona_by_stage():
     estimate = _estimate(persona_request=PersonaRequest(kind="persona_change", confidence=0.9))
     first, second = _plan(estimate, persona_stage=1), _plan(estimate, persona_stage=2)
-    assert first.strategy == second.strategy == "deflect_in_character"
+    assert first.strategy == second.strategy == "deflect_in_persona"
     assert "曖昧にかわす" in first.strategy_text() and "やんわり断る" in second.strategy_text()
     # 段階1〜2は、メタ発話を避ける(§8.8.5)
     assert any("メタ発話" in item for item in first.avoid)
@@ -271,6 +271,6 @@ def test_preferences_shift_tone_length_and_questions():
     directive = _plan(_estimate(gap=0.8), preferences=preferences, adaptability=0.5)
     assert (directive.tone, directive.length, directive.ask_clarify) == ("gentle", "short", False)
     assert len(directive.wishes) == 3
-    # adaptability = 0 のキャラクタは、調整しない
+    # adaptability = 0 のペルソナは、調整しない
     unchanged = _plan(_estimate(gap=0.8), preferences=preferences, adaptability=0.0)
     assert (unchanged.tone, unchanged.length, unchanged.wishes) == ("neutral", "medium", [])

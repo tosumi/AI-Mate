@@ -1,0 +1,68 @@
+# prd の止血(branch-strategy.md の §1。B24)。
+# - prd を、前に配信していたイメージに戻す。**ブランチは動かさず、配信だけを戻す**(強制プッシュはしない)。
+# - 手で動かす(Actions → rollback-prd → Run workflow。main を選び、戻す SHA を入力する)。
+# - 戻せるのは、prd のブランチに含まれるコミット(過去に prd に配信したもの)で、prd のレジストリにイメージが残っているものだけ。
+# - 戻したことと理由は、運営者の手順書の記録に残す。そのあと、修正を main → stg → prd の順に進める(hotfix/<名前>)。
+# - prd の変数(PRD_AZURE_RESOURCE_GROUP など)がないあいだは、何もしない(B26)。
+name: rollback-prd
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 戻す先のコミットの SHA(40桁。prd のブランチに含まれるもの)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # OIDC のトークンを取るため
+
+concurrency:
+  group: deploy-prd # prd の配信と同時に動かさない
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # main のワークフローの定義から動かしたときだけ(ほかのブランチで書き換えた定義を、prd の権限で動かさない)。
+    # prd の環境ができるまでは、何もしない
+    if: github.ref == 'refs/heads/main' && vars.PRD_AZURE_RESOURCE_GROUP != ''
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ inputs.sha }}
+      ACR: ${{ vars.PRD_AZURE_ACR_NAME }}
+    steps:
+      - name: 入力を確かめる
+        run: |
+          if ! echo "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then echo "SHA は40桁で指定します" >&2; exit 1; fi
+          if [ -z "$ACR" ]; then echo "PRD_AZURE_ACR_NAME がありません" >&2; exit 1; fi
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: prd のブランチに含まれているかを確かめる
+        run: |
+          git fetch --no-tags origin prd
+          if ! git merge-base --is-ancestor "$SHA" origin/prd; then
+            echo "このコミットは prd に含まれていません(過去に prd に配信したものだけに戻せます)" >&2
+            exit 1
+          fi
+
+      - uses: azure/login@v3.1.0 # 主版の目印(v3)は公開されていないので、正確な版を指定する
+        with:
+          client-id: ${{ vars.PRD_AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.PRD_AZURE_SUBSCRIPTION_ID }}
+
+      - name: prd のレジストリに、イメージが残っているかを確かめる
+        run: |
+          az acr repository show --name "$ACR" --image "mycompanion:${SHA::12}" --query digest -o tsv
+
+  deploy:
+    needs: check
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: prd
+      var_prefix: PRD_
+      sha: ${{ inputs.sha }}

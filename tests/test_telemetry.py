@@ -47,10 +47,10 @@ def _dump(reader, exporter) -> str:
 async def test_turn_metrics_carry_no_text_or_user_id(captured):
     reader, exporter = captured
     stores = InMemoryStores()
-    stores.add_character(Persona(character_id="char_1", name="ミナト"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト"))
     engine = Engine(MockLLMClient(), stores, EngineSettings(), None)
     user = uuid.uuid4()
-    await engine.handle_turn(user, TurnInput(channel="cli", character_id="char_1", text=SECRET_TEXT), datetime.now(UTC))
+    await engine.handle_turn(user, TurnInput(channel="cli", persona_id="char_1", text=SECRET_TEXT), datetime.now(UTC))
     dumped = _dump(reader, exporter)
     assert "mycompanion.turn.stage_seconds" in dumped and "mycompanion.turns" in dumped
     (span,) = [s for s in exporter.get_finished_spans() if s.name == "turn"]

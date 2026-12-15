@@ -23,31 +23,31 @@ TODAY = date(2026, 11, 16)
 SETTINGS = EngineSettings(compose_mode="two_stage")
 
 MINATO = Persona(
-    character_id="char_1",
+    persona_id="char_1",
     name="ミナト",
     traits={"initiative": 0.9, "talkativeness": 0.6, "introversion": 0.2},
     preferences=[{"topic": "リンゴ", "affinity": 0.8}, {"topic": "ホラー映画", "affinity": -0.7}],
 )
-SORA = Persona(character_id="char_2", name="ソラ")
+SORA = Persona(persona_id="char_2", name="ソラ")
 
 
 class Env:
     def __init__(self) -> None:
         self.llm = MockLLMClient()
         self.stores = InMemoryStores()
-        self.stores.add_character(MINATO)
-        self.stores.add_character(SORA)
+        self.stores.add_persona(MINATO)
+        self.stores.add_persona(SORA)
         self.mstore = InMemoryMemoryStore()
         self.manager = MemoryManager(self.mstore, self.llm, SETTINGS, log=self.stores)
         self.engine = Engine(self.llm, self.stores, SETTINGS, self.manager)
         self.now = NOW
 
-    async def say(self, text: str, character_id: str = "char_1", user=USER_A, **kwargs):
+    async def say(self, text: str, persona_id: str = "char_1", user=USER_A, **kwargs):
         self.now += timedelta(minutes=1)
-        turn = TurnInput(channel="cli", character_id=character_id, text=text)
+        turn = TurnInput(channel="cli", persona_id=persona_id, text=text)
         return await self.engine.handle_turn(user, turn, self.now, **kwargs)
 
-    async def add(self, summary: str, tier: str = "medium", user=USER_A, character_id: str = "char_1", **fields) -> Memory:
+    async def add(self, summary: str, tier: str = "medium", user=USER_A, persona_id: str = "char_1", **fields) -> Memory:
         fields.setdefault("source_day", TODAY - timedelta(days=3))
         fields.setdefault("created_at", NOW - timedelta(days=3))
         fields.setdefault("kind", "episodic")
@@ -56,7 +56,7 @@ class Env:
             memory_id=uuid.uuid4(), tier=tier, summary=summary,
             embedding=(await self.llm.embed([summary]))[0], **fields,
         )  # fmt: skip
-        return await self.mstore.add(user, character_id, memory)
+        return await self.mstore.add(user, persona_id, memory)
 
 
 @pytest.fixture
@@ -81,7 +81,7 @@ def test_activation_counts_once_per_day_and_decays():
     assert scoring.activation([event(14)], TODAY, 0.0, SETTINGS) == pytest.approx(0.5)  # 半減期 14日
     # 同じ日に両方の起点があれば、大きいほうの重みを使う
     assert scoring.activation([event(0), event(0, "character")], TODAY, 0.0, SETTINGS) == pytest.approx(1.0)
-    # 確定していないキャラクタ起点の想起は、数えない
+    # 確定していないペルソナ起点の想起は、数えない
     assert scoring.activation([event(0, "character", "pending")], TODAY, 0.0, SETTINGS) == 0.0
     # 好きなテーマは、少ない想起で活性度が上がる。苦手なテーマは、減点しない
     assert scoring.activation([event(0)], TODAY, 0.8, SETTINGS) == pytest.approx(1.4)
@@ -96,7 +96,7 @@ def test_local_day_switches_at_consolidation_time():
     assert previous_month(date(2026, 1, 3)) == "2025-12"
 
 
-async def test_preference_is_attached_from_character_likes(env):
+async def test_preference_is_attached_from_persona_likes(env):
     await env.say("今日はリンゴのタルトを焼いたんだ。すごくおいしくできた")
     await env.say("そのあとホラー映画を見て、こわくて眠れなかった")
     await env.engine.close_session(USER_A, "char_1", now=env.now)
@@ -126,7 +126,7 @@ async def test_session_close_writes_short_memories_once(env):
     # 同じセッションを、もう一度書かない(冪等)
     session_id = env.stores.closed_sessions[0][2]
     assert await env.manager.write_session(USER_A, "char_1", MINATO, session_id, env.now) == 0
-    # 別のキャラクタ・別のユーザーには、何も書かれない
+    # 別のペルソナ・別のユーザーには、何も書かれない
     assert await env.mstore.list(USER_A, "char_2") == [] and await env.mstore.list(USER_B, "char_1") == []
 
 
@@ -209,7 +209,7 @@ async def test_retrieval_uses_three_tiers_and_respects_scope(env):
     summary = await env.add("2026-10の概要: 猫の話が多かった", "long", kind="monthly_summary", period="2026-10")
     await env.add("ユーザーは車を買い替えた")  # 関係のない記憶
     await env.add("ユーザーは猫のタマを飼っている", user=USER_B)  # 別のユーザー
-    await env.add("ユーザーは猫のタマを飼っている", character_id="char_2")  # 別のキャラクタ
+    await env.add("ユーザーは猫のタマを飼っている", persona_id="char_2")  # 別のペルソナ
     await env.add("ユーザーは猫のタマが好き", deleted_at=NOW)  # 削除済み
 
     found = await env.manager.retrieve(USER_A, "char_1", SESSION, "猫のタマが元気になった", 1, None, NOW)
@@ -219,7 +219,7 @@ async def test_retrieval_uses_three_tiers_and_respects_scope(env):
         "short": short.memory_id, "medium": medium.memory_id,
     }  # fmt: skip
     assert [h for h, _, _ in found.memories()] == ["m1", "m2", "m3", "m4"]
-    # 別のキャラクタからは、何も見えない(§13.4.6)
+    # 別のペルソナからは、何も見えない(§13.4.6)
     other = await env.manager.retrieve(USER_A, "char_3", SESSION, "猫のタマが元気になった", 1, None, NOW)
     assert other.items == {}
 
@@ -336,13 +336,13 @@ async def test_promotion_conditions(env):
     important = await env.add("重要な記憶", importance=0.85)
     repeated = await env.add("3日現れた記憶", version=3)
     recalled = await env.add("よく想起される記憶", created_at=old, recall_days=3, user_recall_days=1)
-    character_only = await env.add("キャラクタだけが持ち出した記憶", created_at=old, recall_days=3, user_recall_days=0)
+    persona_only = await env.add("ペルソナだけが持ち出した記憶", created_at=old, recall_days=3, user_recall_days=0)
     too_new = await env.add("新しすぎる記憶", created_at=NOW - timedelta(days=2), recall_days=3, user_recall_days=2)
     quarantined = await env.add("隔離された記憶", importance=0.9, quarantined=True)
     assert await env.manager.promote(USER_A, "char_1", NOW) == 3
     longs = {m.memory_id for m in await env.mstore.list(USER_A, "char_1", tier="long")}
     assert longs == {important.memory_id, repeated.memory_id, recalled.memory_id}
-    assert {plain.memory_id, character_only.memory_id, too_new.memory_id, quarantined.memory_id}.isdisjoint(longs)
+    assert {plain.memory_id, persona_only.memory_id, too_new.memory_id, quarantined.memory_id}.isdisjoint(longs)
 
 
 async def test_expired_medium_is_deleted_only_after_monthly_summary(env):
@@ -458,7 +458,7 @@ def test_topic_selection_prefers_liked_topics_and_excludes_painful_ones():
         _memory("センシティブな記憶", preference=0.9, sensitivity="health"),
         _memory("隔離された記憶", preference=0.9, quarantined=True),
         _memory("つらい記憶", preference=0.9, emotion_vad={"valence": -0.8}),
-        _memory("最近持ち出した記憶", preference=0.9, last_mentioned_by_character_at=NOW - timedelta(days=2)),
+        _memory("最近持ち出した記憶", preference=0.9, last_mentioned_by_persona_at=NOW - timedelta(days=2)),
         _memory("接し方の希望", preference=0.9, kind="interaction_preference"),
     ]
     picks = [
@@ -487,12 +487,12 @@ async def test_memory_from_an_earlier_session_is_used_and_recalled(env):
     turn = env.stores.turns[(USER_A, "char_1")][-1]
     (memory,) = await env.mstore.list(USER_A, "char_1", tier="short")
     assert turn.used_memory_ids == [str(memory.memory_id)] and memory.recall_days == 1
-    # 別のキャラクタは、この記憶を知らない(§13.4.6)
+    # 別のペルソナは、この記憶を知らない(§13.4.6)
     other = await env.say("猫のタマが、今日はずっと寝ているんだ", "char_2")
     assert env.llm.last_draft_context.memories == [] and other.state["memory"]["retrieved"] == []
 
 
-async def test_character_offers_a_liked_topic_when_conversation_stalls(env):
+async def test_persona_offers_a_liked_topic_when_conversation_stalls(env):
     liked = await env.add("ユーザーはリンゴ狩りに行った", preference=0.8)
     await env.say("こんにちは。今日はいい天気だね")
     offered = None
@@ -523,9 +523,9 @@ async def test_ignored_topic_is_discarded_and_not_counted(env):
     assert (await env.mstore.get(USER_A, "char_1", liked.memory_id)).activation == 0.0
 
 
-async def test_no_topic_when_user_needs_listening_or_character_has_low_initiative(env):
+async def test_no_topic_when_user_needs_listening_or_persona_has_low_initiative(env):
     await env.add("ユーザーはリンゴ狩りに行った", preference=0.8)
-    await env.add("ユーザーはリンゴ狩りに行った", preference=0.8, character_id="char_2")
+    await env.add("ユーザーはリンゴ狩りに行った", preference=0.8, persona_id="char_2")
     await env.say("こんにちは。今日はいい天気だね")
     sad = [await env.say("つらい", seed=seed) for seed in range(1, 6)]  # 短いが、傾聴が要る
     assert not any(r.state["memory"]["topic_offered"] for r in sad)
@@ -553,8 +553,8 @@ async def test_scheduler_catches_up_from_the_oldest_day(env):
         await env.add(f"{days_ago}日前の出来事。猫の話", "short", source_day=TODAY - timedelta(days=days_ago))
     await env.add("10月の出来事", source_day=date(2026, 10, 5))
 
-    async def get_persona(character_id: str) -> Persona | None:
-        return await env.stores.get_character(character_id)
+    async def get_persona(persona_id: str) -> Persona | None:
+        return await env.stores.get_persona(persona_id)
 
     counts = await scheduler.run_due(env.manager, get_persona, SETTINGS, NOW)
     assert counts["daily"] == 2 and counts["monthly"] == 1  # 今日の分は、まだ対象にしない
@@ -588,7 +588,7 @@ def _api(env: Env):
             return {"a": USER_A, "b": USER_B}[subject]
 
     deps = AppDeps(
-        verifier=Verifier(), users=Users(), engine=env.engine, characters=env.stores,
+        verifier=Verifier(), users=Users(), engine=env.engine, personas=env.stores,
         memory_ops=MemoryOps(env.stores, env.manager, SETTINGS),
     )  # fmt: skip
     return TestClient(create_app(deps))
@@ -604,43 +604,43 @@ def test_memory_api_lists_edits_mutes_and_forgets_within_scope(env):
     from mycompanion.cli.main import render_memories, render_memory, render_runs
 
     client = _api(env)
-    body = {"channel": "cli", "character_id": "char_1", "text": "うちでは猫のタマを飼っているんだ"}
+    body = {"channel": "cli", "persona_id": "char_1", "text": "うちでは猫のタマを飼っているんだ"}
     assert client.post("/v1/turns", json=body, headers=A).status_code == 200
-    assert client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=A).json() == {"closed": True}
+    assert client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=A).json() == {"closed": True}
 
-    (item,) = client.get("/v1/memory?character_id=char_1", headers=A).json()
+    (item,) = client.get("/v1/memory?persona_id=char_1", headers=A).json()
     assert item["tier"] == "short" and "タマ" in item["summary"] and "embedding" not in item and "activation" not in item
     prefix = item["id"][:8]
     assert render_memories([item])[0].split()[0] == prefix
-    # 別のユーザー・別のキャラクタからは、見えないし、操作できない
-    assert client.get("/v1/memory?character_id=char_1", headers=B).json() == []
-    assert client.get("/v1/memory?character_id=char_2", headers=A).json() == []
-    assert client.delete(f"/v1/memory/{prefix}?character_id=char_1", headers=B).status_code == 404
-    assert client.delete(f"/v1/memory/{prefix}?character_id=char_2", headers=A).status_code == 404
+    # 別のユーザー・別のペルソナからは、見えないし、操作できない
+    assert client.get("/v1/memory?persona_id=char_1", headers=B).json() == []
+    assert client.get("/v1/memory?persona_id=char_2", headers=A).json() == []
+    assert client.delete(f"/v1/memory/{prefix}?persona_id=char_1", headers=B).status_code == 404
+    assert client.delete(f"/v1/memory/{prefix}?persona_id=char_2", headers=A).status_code == 404
 
-    shown = client.get(f"/v1/memory/{prefix}?character_id=char_1&debug=true", headers=A).json()
+    shown = client.get(f"/v1/memory/{prefix}?persona_id=char_1&debug=true", headers=A).json()
     assert shown["id"] == item["id"] and "recalls" in shown and "活性度" in "\n".join(render_memory(shown))
-    assert client.post(f"/v1/memory/{prefix}/mute?character_id=char_1", headers=A).json()["muted"] is True
-    edit = {"character_id": "char_1", "summary": "ユーザーは猫のタマとミケを飼っている"}
+    assert client.post(f"/v1/memory/{prefix}/mute?persona_id=char_1", headers=A).json()["muted"] is True
+    edit = {"persona_id": "char_1", "summary": "ユーザーは猫のタマとミケを飼っている"}
     assert client.put(f"/v1/memory/{prefix}", json=edit, headers=A).json()["summary"].endswith("ミケを飼っている")
-    assert client.post(f"/v1/memory/{prefix}/promote?character_id=char_1", headers=A).status_code == 400  # 短期は不可
-    assert client.get("/v1/memory/abc?character_id=char_1", headers=A).status_code == 400  # ID が短すぎる
-    assert client.get("/v1/memory?character_id=char_1&tier=x", headers=A).status_code == 400
+    assert client.post(f"/v1/memory/{prefix}/promote?persona_id=char_1", headers=A).status_code == 400  # 短期は不可
+    assert client.get("/v1/memory/abc?persona_id=char_1", headers=A).status_code == 400  # ID が短すぎる
+    assert client.get("/v1/memory?persona_id=char_1&tier=x", headers=A).status_code == 400
 
-    dry = client.post("/v1/memory/consolidate", json={"character_id": "char_1", "dry_run": True}, headers=A).json()
+    dry = client.post("/v1/memory/consolidate", json={"persona_id": "char_1", "dry_run": True}, headers=A).json()
     assert dry[0]["status"] == "skipped" and dry[0]["counts"]["input"] == 1
-    runs = client.post("/v1/memory/consolidate", json={"character_id": "char_1"}, headers=A).json()
+    runs = client.post("/v1/memory/consolidate", json={"persona_id": "char_1"}, headers=A).json()
     assert runs[0]["status"] == "success" and "完了" in render_runs(runs)[0]
-    status = client.get("/v1/memory/status?character_id=char_1", headers=A).json()
+    status = client.get("/v1/memory/status?persona_id=char_1", headers=A).json()
     assert status["counts"]["medium"] == 1 and status["last_daily"]["status"] == "success"
     # 整理で中期に移ると、別の記憶(別の ID)になる
-    (moved,) = client.get("/v1/memory?character_id=char_1", headers=A).json()
+    (moved,) = client.get("/v1/memory?persona_id=char_1", headers=A).json()
     prefix = moved["id"][:8]
     assert moved["tier"] == "medium" and moved["id"] != item["id"]
-    assert client.post(f"/v1/memory/{prefix}/promote?character_id=char_1", headers=A).json()["tier"] == "long"
+    assert client.post(f"/v1/memory/{prefix}/promote?persona_id=char_1", headers=A).json()["tier"] == "long"
 
-    assert client.delete(f"/v1/memory/{prefix}?character_id=char_1", headers=A).json()["deleted"] is True
-    assert client.get("/v1/memory?character_id=char_1", headers=A).json() == []
+    assert client.delete(f"/v1/memory/{prefix}?persona_id=char_1", headers=A).json()["deleted"] is True
+    assert client.get("/v1/memory?persona_id=char_1", headers=A).json() == []
     assert asyncio.run(env.mstore.list(USER_A, "char_1")) == []
 
 
@@ -649,18 +649,18 @@ def test_emotion_history_api_and_forget(env):
 
     client = _api(env)
     for text in ("今日は嬉しいことがあった", "でも少し悲しいこともあった"):
-        body = {"channel": "cli", "character_id": "char_1", "text": text}
+        body = {"channel": "cli", "persona_id": "char_1", "text": text}
         client.post("/v1/turns", json=body, headers=A)
-    data = client.get("/v1/emotion?character_id=char_1&days=7", headers=A).json()
+    data = client.get("/v1/emotion?persona_id=char_1&days=7", headers=A).json()
     assert data["days"][0]["count"] == 2 and len(data["recent"]) == 2
     assert "日ごとの要約" in render_emotions(data)[0] and "嬉しい" not in str(data)  # 本文は含まない
-    assert client.get("/v1/emotion?character_id=char_1", headers=B).json()["days"] == []
-    assert client.get("/v1/emotion?character_id=char_2", headers=A).json()["days"] == []
+    assert client.get("/v1/emotion?persona_id=char_1", headers=B).json()["days"] == []
+    assert client.get("/v1/emotion?persona_id=char_2", headers=A).json()["days"] == []
 
     event_id = data["recent"][0]["id"]
-    assert client.delete(f"/v1/emotion?character_id=char_1&event_id={event_id}", headers=B).json()["deleted"] == 0
-    assert client.delete(f"/v1/emotion?character_id=char_1&event_id={event_id}", headers=A).json()["deleted"] == 1
+    assert client.delete(f"/v1/emotion?persona_id=char_1&event_id={event_id}", headers=B).json()["deleted"] == 0
+    assert client.delete(f"/v1/emotion?persona_id=char_1&event_id={event_id}", headers=A).json()["deleted"] == 1
     day = data["days"][0]["day"]
-    assert client.delete(f"/v1/emotion?character_id=char_1&day={day}", headers=A).json()["deleted"] == 1
-    assert client.delete("/v1/emotion?character_id=char_1", headers=A).status_code == 400
-    assert client.get("/v1/emotion?character_id=char_1", headers=A).json()["days"] == []
+    assert client.delete(f"/v1/emotion?persona_id=char_1&day={day}", headers=A).json()["deleted"] == 1
+    assert client.delete("/v1/emotion?persona_id=char_1", headers=A).status_code == 400
+    assert client.get("/v1/emotion?persona_id=char_1", headers=A).json()["days"] == []

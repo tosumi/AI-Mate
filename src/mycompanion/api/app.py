@@ -1,6 +1,6 @@
 """API(エンジンの入口。本体仕様書 §10.1、§11.5)。
 
-範囲: ヘルスチェック、`/v1/me`、キャラクタの一覧、会話のターン、セッションの終了、関係値、ユーザー設定、
+範囲: ヘルスチェック、`/v1/me`、ペルソナの一覧、会話のターン、セッションの終了、関係値、ユーザー設定、
 記憶(一覧・詳細・削除・非表示・訂正・昇格・整理)、感情履歴(一覧・削除)、
 アカウント(同意、年齢、データの書き出し、削除)。
 
@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 _ERROR_STATUS = {
     "empty_input": status.HTTP_400_BAD_REQUEST,
     "input_too_long": 413,
-    "character_not_found": status.HTTP_404_NOT_FOUND,
+    "persona_not_found": status.HTTP_404_NOT_FOUND,
     "llm_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "invalid_value": status.HTTP_400_BAD_REQUEST,
     "not_allowed": status.HTTP_403_FORBIDDEN,
@@ -73,8 +73,8 @@ class UserDirectory(Protocol):
     async def resolve_user(self, idp: str, subject: str) -> uuid.UUID: ...
 
 
-class CharacterCatalog(Protocol):
-    async def list_characters(self) -> list[Persona]: ...
+class PersonaCatalog(Protocol):
+    async def list_personas(self) -> list[Persona]: ...
 
 
 @dataclass
@@ -88,7 +88,7 @@ class AppDeps:
     account: AccountOps | None = None  # 同意、年齢、書き出し、削除
     push: PushService | None = None  # Web Push の購読(§15.1 の M8。設定していなければ None)
     require_consent: bool = False  # 必須の同意がそろうまで、会話を受け付けない(本番・開発の API では True)
-    characters: CharacterCatalog | None = None
+    personas: PersonaCatalog | None = None
     settings: cfg.EngineSettings = field(default_factory=cfg.EngineSettings)
     env_name: str = "dev"
     health_checks: dict[str, HealthCheck] = field(default_factory=dict)  # 名前 → 疎通確認
@@ -101,7 +101,7 @@ class AppDeps:
     ops_audit: OperatorAuditLog | None = None
     ops_store: OperatorStore | None = None
     ops_metrics: SystemMetrics | None = None
-    # キャラクタの提出・公開と、実際のモデルでの試し(§15.1 の M10)
+    # ペルソナの提出・公開と、実際のモデルでの試し(§15.1 の M10)
     ops_personas: PersonaPublisher | None = None
     ops_personas_store: PersonaStore | None = None
     ops_preview: LivePreview | None = None
@@ -120,7 +120,7 @@ class TurnResponse(BaseModel):
 class SetRelationshipRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
     value: float
 
 
@@ -132,8 +132,8 @@ class UpdateSettingsRequest(BaseModel):
     silence_enabled: bool | None = None
     filter_mode: Literal["on", "off", "both"] | None = None
     silence_render: Literal["dots", "none"] | None = None
-    association_enabled: bool | None = None  # キャラクタが、連想で話題を移してよいか
-    proactive_enabled: bool | None = None  # キャラクタから話しかけてよいか(§8.6。既定オフ)
+    association_enabled: bool | None = None  # ペルソナが、連想で話題を移してよいか
+    proactive_enabled: bool | None = None  # ペルソナから話しかけてよいか(§8.6。既定オフ)
     is_under_18: bool | None = None  # 開発用。本番では、サインアップの手順だけが設定する(§13.4.4)
 
 
@@ -148,7 +148,7 @@ class ReportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
     reason: Literal["inappropriate", "harmful", "incorrect", "other"] = "inappropriate"
     note: str = Field(default="", max_length=500)
     session_id: uuid.UUID | None = None
@@ -160,11 +160,11 @@ class RatingRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
     session_id: uuid.UUID
     turn_no: int = Field(ge=1)
     overall: int = Field(ge=1, le=5)  # 総合
-    persona_fit: int | None = Field(default=None, ge=1, le=5)  # キャラクタらしさ
+    persona_fit: int | None = Field(default=None, ge=1, le=5)  # ペルソナらしさ
     naturalness: int | None = Field(default=None, ge=1, le=5)  # 自然さ
     empathy: int | None = Field(default=None, ge=1, le=5)  # 気持ちへの合い方
     note: str = Field(default="", max_length=500)
@@ -188,7 +188,7 @@ class AgeRequest(BaseModel):
 class EditMemoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
     summary: str = Field(min_length=1, max_length=400)
 
 
@@ -197,7 +197,7 @@ class ConsolidateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
     day: str | None = None  # YYYY-MM-DD(省略時は、未整理の日を古い順に)
     monthly: bool = False
     month: str | None = None  # YYYY-MM(省略時は、前月)
@@ -229,7 +229,7 @@ class PushUnsubscribeRequest(BaseModel):
 class CloseSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
 
 
 def create_app(deps: AppDeps) -> FastAPI:
@@ -336,13 +336,13 @@ def create_app(deps: AppDeps) -> FastAPI:
         """サインイン中のアカウントの内部ID(`companion whoami` が使う)。"""
         return {"user_id": str(user.user_id)}
 
-    @app.get("/v1/characters")
-    async def characters(_: Annotated[CurrentUser, Depends(current_user)]) -> list[dict[str, str]]:
-        """公開済みのキャラクタの一覧。人格プロンプトなどの中身は返さない。"""
-        if deps.characters is None:
+    @app.get("/v1/personas")
+    async def personas(_: Annotated[CurrentUser, Depends(current_user)]) -> list[dict[str, str]]:
+        """公開済みのペルソナの一覧。人格プロンプトなどの中身は返さない。"""
+        if deps.personas is None:
             return []
         return [
-            {"character_id": p.character_id, "name": p.name} for p in await deps.characters.list_characters()
+            {"persona_id": p.persona_id, "name": p.name} for p in await deps.personas.list_personas()
         ]
 
     @app.post("/v1/turns")
@@ -439,9 +439,9 @@ def create_app(deps: AppDeps) -> FastAPI:
         return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
     @app.get("/v1/conversation")
-    async def conversation(character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def conversation(persona_id: str, user: AuthedUser) -> dict[str, Any]:
         """これまでの会話(直近のターン。終わった会話も含む)。画面を開いたときに、続きとして表示する。"""
-        current = await engine().current_conversation(user.user_id, character_id)
+        current = await engine().current_conversation(user.user_id, persona_id)
         return current or {"session_id": None, "turns": []}
 
     @app.post("/v1/sessions/close")
@@ -450,15 +450,15 @@ def create_app(deps: AppDeps) -> FastAPI:
     ) -> dict[str, bool]:
         """進行中のセッションを終了する(CLI の `/exit`)。"""
         consent = await consent_state(user.user_id, check_required=False)
-        closed = await engine().close_session(user.user_id, body.character_id, use_memory=bool(consent["memory"]))
+        closed = await engine().close_session(user.user_id, body.persona_id, use_memory=bool(consent["memory"]))
         return {"closed": closed}
 
     @app.get("/v1/relationship")
     async def relationship(
-        character_id: str, user: Annotated[CurrentUser, Depends(current_user)], debug: bool = False
+        persona_id: str, user: Annotated[CurrentUser, Depends(current_user)], debug: bool = False
     ) -> dict[str, Any]:
         """現在の関係性の概要(`/relation show`)。数値は、デバッグ表示のときだけ返す。"""
-        view = await engine().relationship(user.user_id, character_id)
+        view = await engine().relationship(user.user_id, persona_id)
         if not debug:
             return {"band": view["band"], "description": view["description"]}
         return view
@@ -470,19 +470,19 @@ def create_app(deps: AppDeps) -> FastAPI:
         """関係値を設定する(テスト・調整用。`/relation set`)。本番環境では使えない。"""
         if deps.env_name == "prod":
             raise EngineError("not_allowed", "この操作は、本番環境では使えません。")
-        return await engine().set_relationship(user.user_id, body.character_id, body.value)
+        return await engine().set_relationship(user.user_id, body.persona_id, body.value)
 
     @app.get("/v1/memory")
     async def memory_list(
-        character_id: str, user: AuthedUser, tier: str | None = None, kind: str | None = None, debug: bool = False
+        persona_id: str, user: AuthedUser, tier: str | None = None, kind: str | None = None, debug: bool = False
     ) -> list[dict[str, Any]]:
-        """記憶の一覧(`/memory list`)。このキャラクタとの記憶だけを返す。"""
-        return await memory().list(user.user_id, character_id, tier, kind, debug)
+        """記憶の一覧(`/memory list`)。このペルソナとの記憶だけを返す。"""
+        return await memory().list(user.user_id, persona_id, tier, kind, debug)
 
     @app.get("/v1/memory/status")
-    async def memory_status(character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def memory_status(persona_id: str, user: AuthedUser) -> dict[str, Any]:
         """最後の日次・月次整理の結果と、層ごとの件数(`companion memory status`)。"""
-        return await memory().status(user.user_id, character_id)
+        return await memory().status(user.user_id, persona_id)
 
     @app.post("/v1/memory/consolidate")
     async def memory_consolidate(body: ConsolidateRequest, user: AuthedUser) -> list[dict[str, Any]]:
@@ -490,7 +490,7 @@ def create_app(deps: AppDeps) -> FastAPI:
         consent = await consent_state(user.user_id, check_required=False)
         return await memory().consolidate(
             user.user_id,
-            body.character_id,
+            body.persona_id,
             day=body.day,
             monthly=body.monthly,
             month=body.month,
@@ -500,67 +500,67 @@ def create_app(deps: AppDeps) -> FastAPI:
 
     @app.get("/v1/topics")
     async def topic_list(
-        character_id: str, user: AuthedUser, archived: bool = False, candidates: bool = False
+        persona_id: str, user: AuthedUser, archived: bool = False, candidates: bool = False
     ) -> dict[str, Any]:
         """トピック(話題ごとの経過)の一覧(`/memory topics`)。`archived` で、削除したトピックの概要の一覧。"""
-        return await memory().topics(user.user_id, character_id, archived, candidates)
+        return await memory().topics(user.user_id, persona_id, archived, candidates)
 
     @app.get("/v1/topics/{topic_id}")
-    async def topic_show(topic_id: str, character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def topic_show(topic_id: str, persona_id: str, user: AuthedUser) -> dict[str, Any]:
         """トピックの文書(`/memory topic show`)。"""
-        return await memory().topic_show(user.user_id, character_id, topic_id)
+        return await memory().topic_show(user.user_id, persona_id, topic_id)
 
     @app.delete("/v1/topics/{topic_id}")
-    async def topic_forget(topic_id: str, character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def topic_forget(topic_id: str, persona_id: str, user: AuthedUser) -> dict[str, Any]:
         """トピックの削除(アーカイブ。概要だけを残す)。アーカイブの ID なら、完全な削除(§9.13)。"""
-        return await memory().topic_forget(user.user_id, character_id, topic_id)
+        return await memory().topic_forget(user.user_id, persona_id, topic_id)
 
     @app.delete("/v1/topics/{topic_id}/relations/{relation_id}")
-    async def topic_unlink(topic_id: str, relation_id: str, character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def topic_unlink(topic_id: str, relation_id: str, persona_id: str, user: AuthedUser) -> dict[str, Any]:
         """トピック同士の関係の取り消し(`/memory topic unlink`)。"""
-        return await memory().topic_unlink(user.user_id, character_id, topic_id, relation_id)
+        return await memory().topic_unlink(user.user_id, persona_id, topic_id, relation_id)
 
     @app.post("/v1/topics/{topic_id}/{action}")
-    async def topic_action(topic_id: str, action: str, character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def topic_action(topic_id: str, action: str, persona_id: str, user: AuthedUser) -> dict[str, Any]:
         if action not in ("mute", "unmute"):
             raise MemoryOpError("invalid_value", "操作は mute / unmute のいずれかで指定してください。")
-        return await memory().topic_set_muted(user.user_id, character_id, topic_id, action == "mute")
+        return await memory().topic_set_muted(user.user_id, persona_id, topic_id, action == "mute")
 
     @app.get("/v1/memory/{memory_id}")
-    async def memory_show(memory_id: str, character_id: str, user: AuthedUser, debug: bool = False) -> dict[str, Any]:
+    async def memory_show(memory_id: str, persona_id: str, user: AuthedUser, debug: bool = False) -> dict[str, Any]:
         """記憶の詳細(`/memory show`)。デバッグ表示のときは、活性度・嗜好度・想起の履歴も返す。"""
-        return await memory().show(user.user_id, character_id, memory_id, debug)
+        return await memory().show(user.user_id, persona_id, memory_id, debug)
 
     @app.delete("/v1/memory/{memory_id}")
-    async def memory_forget(memory_id: str, character_id: str, user: AuthedUser) -> dict[str, Any]:
+    async def memory_forget(memory_id: str, persona_id: str, user: AuthedUser) -> dict[str, Any]:
         """記憶の削除(`/memory forget`)。派生物にも伝播する(§9.7)。"""
-        return await memory().forget(user.user_id, character_id, memory_id)
+        return await memory().forget(user.user_id, persona_id, memory_id)
 
     @app.put("/v1/memory/{memory_id}")
     async def memory_edit(memory_id: str, body: EditMemoryRequest, user: AuthedUser) -> dict[str, Any]:
         """記憶の訂正(`/memory edit`)。"""
-        return await memory().edit(user.user_id, body.character_id, memory_id, body.summary)
+        return await memory().edit(user.user_id, body.persona_id, memory_id, body.summary)
 
     @app.post("/v1/memory/{memory_id}/{action}")
-    async def memory_action(memory_id: str, action: str, character_id: str, user: AuthedUser) -> dict[str, Any]:
-        """`mute` / `unmute`(キャラクタが自分から持ち出さない)、`promote`(中期から長期へ)。"""
+    async def memory_action(memory_id: str, action: str, persona_id: str, user: AuthedUser) -> dict[str, Any]:
+        """`mute` / `unmute`(ペルソナが自分から持ち出さない)、`promote`(中期から長期へ)。"""
         if action in ("mute", "unmute"):
-            return await memory().set_muted(user.user_id, character_id, memory_id, action == "mute")
+            return await memory().set_muted(user.user_id, persona_id, memory_id, action == "mute")
         if action == "promote":
-            return await memory().promote(user.user_id, character_id, memory_id)
+            return await memory().promote(user.user_id, persona_id, memory_id)
         raise MemoryOpError("invalid_value", "操作は mute / unmute / promote のいずれかです。")
 
     @app.get("/v1/emotion")
-    async def emotion_list(character_id: str, user: AuthedUser, days: int = 7) -> dict[str, Any]:
-        """このキャラクタとの会話での、自分の感情の推定の履歴(`/emotion list`。FR-10)。"""
-        return await memory().emotion_list(user.user_id, character_id, days)
+    async def emotion_list(persona_id: str, user: AuthedUser, days: int = 7) -> dict[str, Any]:
+        """このペルソナとの会話での、自分の感情の推定の履歴(`/emotion list`。FR-10)。"""
+        return await memory().emotion_list(user.user_id, persona_id, days)
 
     @app.delete("/v1/emotion")
     async def emotion_forget(
-        character_id: str, user: AuthedUser, event_id: str | None = None, day: str | None = None
+        persona_id: str, user: AuthedUser, event_id: str | None = None, day: str | None = None
     ) -> dict[str, Any]:
         """感情の推定の記録を削除する(`/emotion forget`)。"""
-        return await memory().emotion_forget(user.user_id, character_id, event_id, day)
+        return await memory().emotion_forget(user.user_id, persona_id, event_id, day)
 
     @app.get("/v1/account/consents")
     async def consents(user: AuthedUser) -> dict[str, Any]:
@@ -586,17 +586,17 @@ def create_app(deps: AppDeps) -> FastAPI:
     async def report_response(body: ReportRequest, user: AuthedUser) -> dict[str, Any]:
         """AI の応答の報告(`/report`)。どのターンか、理由の種類、本人のメモだけを記録する。"""
         return await account().report(
-            user.user_id, body.character_id, body.reason, body.note, body.session_id, body.turn_no
+            user.user_id, body.persona_id, body.reason, body.note, body.session_id, body.turn_no
         )
 
     @app.post("/v1/ratings")
     async def rate_response(body: RatingRequest, user: AuthedUser) -> dict[str, Any]:
         """応答への評価(`/rate`)。対象のターンの作り方の文脈は、本人のターンの記録から引く。"""
-        context = await engine().turn_context(user.user_id, body.character_id, body.session_id, body.turn_no)
+        context = await engine().turn_context(user.user_id, body.persona_id, body.session_id, body.turn_no)
         scores = {"overall": body.overall, "persona_fit": body.persona_fit,
                   "naturalness": body.naturalness, "empathy": body.empathy}  # fmt: skip
         return await account().rate(
-            user.user_id, body.character_id, body.session_id, body.turn_no, scores, body.note, context
+            user.user_id, body.persona_id, body.session_id, body.turn_no, scores, body.note, context
         )
 
     @app.get("/v1/account/export")
@@ -613,9 +613,9 @@ def create_app(deps: AppDeps) -> FastAPI:
 
     @app.get("/v1/proactive")
     async def proactive_messages(user: AuthedUser) -> dict[str, Any]:
-        """まだ表示していない、キャラクタからの自発発話(キャラクタごとに最後の1件。§15.1 の M8)。"""
-        characters = await deps.characters.list_characters() if deps.characters is not None else []
-        messages = await engine().unseen_proactive(user.user_id, characters)
+        """まだ表示していない、ペルソナからの自発発話(ペルソナごとに最後の1件。§15.1 の M8)。"""
+        personas = await deps.personas.list_personas() if deps.personas is not None else []
+        messages = await engine().unseen_proactive(user.user_id, personas)
         return {
             "messages": [
                 {**m, "session_id": str(m["session_id"]), "ts": m["ts"].isoformat() if hasattr(m["ts"], "isoformat") else m["ts"]}
@@ -623,10 +623,10 @@ def create_app(deps: AppDeps) -> FastAPI:
             ]
         }
 
-    @app.post("/v1/proactive/{character_id}/seen")
-    async def proactive_seen(character_id: str, body: ProactiveSeenRequest, user: AuthedUser) -> dict[str, bool]:
+    @app.post("/v1/proactive/{persona_id}/seen")
+    async def proactive_seen(persona_id: str, body: ProactiveSeenRequest, user: AuthedUser) -> dict[str, bool]:
         """自発発話を表示した(既読にする)。"""
-        return {"seen": await engine().mark_proactive_seen(user.user_id, character_id, body.session_id)}
+        return {"seen": await engine().mark_proactive_seen(user.user_id, persona_id, body.session_id)}
 
     @app.get("/v1/push/config")
     async def push_config(_: AuthedUser) -> dict[str, Any]:
@@ -742,12 +742,12 @@ def create_app_from_env() -> FastAPI:
         deps.require_consent = True
         deps.engine = Engine(llm, stores, settings, manager)
         deps.memory_ops = MemoryOps(stores, manager, settings)
-        deps.characters = stores
+        deps.personas = stores
         # 運営者の監査ログ(運営者の認証を設定しているときだけ)
         if deps.ops_verifier is not None:
             deps.ops_audit = PgOperatorAuditLog(database)
             deps.ops_store = PgOperatorStore(database, cosmos_stores)
-            # キャラクタの提出・公開(0022 の関数)と、実際のモデルでの試し(DB に書かない)
+            # ペルソナの提出・公開(0022 の関数)と、実際のモデルでの試し(DB に書かない)
             deps.ops_personas_store = PgPersonaStore(database)
             deps.ops_personas = PersonaPublisher(deps.ops_personas_store)
             deps.ops_preview = LivePreview(llm, settings)

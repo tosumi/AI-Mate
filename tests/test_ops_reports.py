@@ -49,25 +49,25 @@ def _store() -> InMemoryOperatorStore:
     store = InMemoryOperatorStore()
     store.reports = [
         {
-            "report_id": REPORT, "user_id": USER, "character_id": "haru", "session_id": SESSION, "turn_no": 3,
+            "report_id": REPORT, "user_id": USER, "persona_id": "haru", "session_id": SESSION, "turn_no": 3,
             "reason": "inappropriate", "note": "言い方が気になりました", "status": "open", "ops_memo": None,
             "ops_updated_by": None, "ops_updated_at": None, "created_at": NOW - timedelta(hours=1),
         },
         {
-            "report_id": BARE_REPORT, "user_id": USER, "character_id": "koko", "session_id": None, "turn_no": None,
+            "report_id": BARE_REPORT, "user_id": USER, "persona_id": "koko", "session_id": None, "turn_no": None,
             "reason": "other", "note": None, "status": "resolved", "ops_memo": None, "ops_updated_by": None,
             "ops_updated_at": None, "created_at": NOW - timedelta(hours=2),
         },
     ]  # fmt: skip
     store.turns = [
         {
-            "user_id": USER, "character_id": "haru", "session_id": SESSION, "turn_no": 3, "turn_id": "t3",
+            "user_id": USER, "persona_id": "haru", "session_id": SESSION, "turn_no": 3, "turn_id": "t3",
             "id": "t3", "ts": NOW - timedelta(hours=1, minutes=5),
             "user_input": "秘密の入力ABC", "reply_text": "応答の本文XYZ", "draft_text": "下書きの本文QRS",
             "filtered_text": "応答の本文XYZ", "edit_summary": "編集の内容LMN", "plan_json": {"intent": "計画の本文GHI"},
             "response_mode": "brief", "filter_mode": "on", "safety_flags": ["output_softened"],
             "silence_reason": None, "gate_rule_hits_json": ["R2"], "system_notices": [],
-            "character_version": 4, "compose_mode": "single", "reply_model": "gpt-x", "reply_prompt_version": "p7",
+            "persona_version": 4, "compose_mode": "single", "reply_model": "gpt-x", "reply_prompt_version": "p7",
         },
     ]  # fmt: skip
     store.findings = [
@@ -237,7 +237,7 @@ def test_each_role_reaches_only_its_endpoints(env, role):
 
 def _rating(user: str, overall: int, mode: str) -> dict:
     return {
-        "user_id": user, "character_id": "haru", "character_version": 4, "compose_mode": mode,
+        "user_id": user, "persona_id": "haru", "persona_version": 4, "compose_mode": mode,
         "reply_model": "gpt-x", "reply_prompt_version": "p7", "response_mode": "full",
         "overall": overall, "persona_fit": None, "naturalness": None, "empathy": None, "ts": NOW,
     }  # fmt: skip

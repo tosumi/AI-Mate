@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 # 動く形のマークアップ(HTML のタグの始まり、javascript: の URL)。画面は文字として出すので動かないが、
-# 念のため、キャラクタの発話からは、全角に置き換えて無害にする(本体仕様書 §15.1 の M11 の手順2)
+# 念のため、ペルソナの発話からは、全角に置き換えて無害にする(本体仕様書 §15.1 の M11 の手順2)
 _TAG_START = re.compile(r"<(?=\s*/?\s*[A-Za-z!])")
 _JS_URL = re.compile(r"(java\s*script|vbscript|data)\s*:", re.IGNORECASE)
 
@@ -41,7 +41,7 @@ class TurnInput(BaseModel):
 
     channel: Literal["cli", "web", "line"]
     channel_user_id: str | None = None  # 記録用。認可には使わない
-    character_id: str = Field(min_length=1)
+    persona_id: str = Field(min_length=1)
     text: str
     ts: datetime | None = None
     capabilities: Capabilities = Capabilities()
@@ -70,7 +70,7 @@ class DelayedMessageAction(BaseModel):  # v1.9
 
 
 class SystemNoticeAction(BaseModel):
-    """システム通知(§8.8.7)。キャラクタの発話ではない。"""
+    """システム通知(§8.8.7)。ペルソナの発話ではない。"""
 
     type: Literal["system_notice"] = "system_notice"
     kind: Literal[

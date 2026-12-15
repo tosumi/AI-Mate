@@ -25,7 +25,7 @@ from mycompanion.persona.lint import lint
 
 pytestmark = pytest.mark.azure
 
-CHARACTER = "sample_kamoku"
+PERSONA = "sample_kamoku"
 
 
 @pytest.fixture
@@ -71,27 +71,27 @@ async def test_consent_age_export_and_delete(env):
     assert await ops.missing(user_id) == []  # 記憶の同意は、撤回しても、会話はできる
 
     # 書き出すデータを用意する(関係値、記憶、会話の原文)
-    await stores.set_relationship(user_id, CHARACTER, 5.0, "test", now)
+    await stores.set_relationship(user_id, PERSONA, 5.0, "test", now)
     await mstore.add(
-        user_id, CHARACTER,
+        user_id, PERSONA,
         Memory(memory_id=uuid.uuid4(), tier="long", kind="semantic", summary="ユーザーは『テスト』と呼ばれたい",
                core_key="user_name", pinned=True, importance=0.9, created_at=now),
     )  # fmt: skip
-    await cosmos.turns.put(user_id, CHARACTER, {"sessionId": "s", "turnNo": 1, "ts": now.isoformat(),
+    await cosmos.turns.put(user_id, PERSONA, {"sessionId": "s", "turnNo": 1, "ts": now.isoformat(),
                                                "user_input": "こんにちは", "reply_text": "こんにちは。"})  # fmt: skip
 
     data = await ops.export(user_id)
     assert data["settings"]["is_under_18"] is False and len(data["consents"]) == 8
     record = next(c for c in data["consents"] if c["type"] == "third_party_ai")
     assert len(record["text_hash"]) == 64 and record["channel"] == "cli"
-    character = data["characters"][CHARACTER]
-    assert character["relationship"] == 5.0 and character["memories"][0]["core"] == "user_name"
-    assert character["turns"] == [{"ts": now.isoformat(), "user_input": "こんにちは", "reply": "こんにちは。"}]
+    persona = data["personas"][PERSONA]
+    assert persona["relationship"] == 5.0 and persona["memories"][0]["core"] == "user_name"
+    assert persona["turns"] == [{"ts": now.isoformat(), "user_input": "こんにちは", "reply": "こんにちは。"}]
 
     result = await ops.delete(user_id)
     assert result["counts"]["account"] == 1 and result["counts"]["turns"] == 1
-    assert await mstore.list(user_id, CHARACTER) == []
-    assert [t async for t in cosmos.turns.query(user_id, CHARACTER)] == []
+    assert await mstore.list(user_id, PERSONA) == []
+    assert [t async for t in cosmos.turns.query(user_id, PERSONA)] == []
     async with database.pool.connection() as conn:
         await conn.execute("RESET ROLE")
         users = await (await conn.execute("SELECT count(*) FROM users WHERE user_id = %s", (user_id,))).fetchone()
@@ -122,11 +122,11 @@ async def test_consent_age_export_and_delete(env):
         assert await (await conn.execute("SELECT delete_my_account()")).fetchone() == (False,)
 
 
-def test_publish_rollback_and_diff_on_a_temporary_character():
+def test_publish_rollback_and_diff_on_a_temporary_persona():
     config = PostgresConfig.from_env()
-    character_id = f"tmp_publish_{uuid.uuid4().hex[:8]}"
-    raw = pio.load_raw(pio.persona_path(CHARACTER))
-    raw["character_id"] = character_id
+    persona_id = f"tmp_publish_{uuid.uuid4().hex[:8]}"
+    raw = pio.load_raw(pio.persona_path(PERSONA))
+    raw["persona_id"] = persona_id
     report = lint(raw)
     assert report.definition is not None and report.ok
     conn = psycopg.connect(
@@ -142,26 +142,26 @@ def test_publish_rollback_and_diff_on_a_temporary_character():
         changed = lint(raw)
         second = pub.publish(conn, changed.definition, "1.1.0", "レビュー担当", None, changed)
         assert second.version == 2
-        assert [(v.label, v.status) for v in pub.versions(conn, character_id)] == [
+        assert [(v.label, v.status) for v in pub.versions(conn, persona_id)] == [
             ("1.0.0", "published"), ("1.1.0", "published"),
         ]  # fmt: skip
-        assert ("temperament.reactivity", 0.3, 0.9) in pub.diff(conn, character_id, "1.0.0", "1.1.0")
+        assert ("temperament.reactivity", 0.3, 0.9) in pub.diff(conn, persona_id, "1.0.0", "1.1.0")
 
-        pub.rollback(conn, character_id, "1.0.0")
-        assert [(v.label, v.status) for v in pub.versions(conn, character_id)] == [
+        pub.rollback(conn, persona_id, "1.0.0")
+        assert [(v.label, v.status) for v in pub.versions(conn, persona_id)] == [
             ("1.0.0", "published"), ("1.1.0", "deprecated"),
         ]  # fmt: skip
         with pytest.raises(pub.PublishError):
-            pub.rollback(conn, character_id, "9.9.9")
-        assert pub.deprecate(conn, character_id) == 1
+            pub.rollback(conn, persona_id, "9.9.9")
+        assert pub.deprecate(conn, persona_id) == 1
         reviews = conn.execute(
-            "SELECT decision FROM character_reviews WHERE character_id = %s ORDER BY reviewed_at", (character_id,)
+            "SELECT decision FROM persona_reviews WHERE persona_id = %s ORDER BY reviewed_at", (persona_id,)
         ).fetchall()
         assert [r[0] for r in reviews] == ["approved", "approved", "rollback"]
     finally:
         conn.rollback()  # 途中で失敗していたら、取り消す
-        conn.execute("DELETE FROM character_reviews WHERE character_id = %s", (character_id,))
-        conn.execute("DELETE FROM characters WHERE character_id = %s", (character_id,))
+        conn.execute("DELETE FROM persona_reviews WHERE persona_id = %s", (persona_id,))
+        conn.execute("DELETE FROM personas WHERE persona_id = %s", (persona_id,))
         conn.commit()
         conn.close()
 
@@ -170,10 +170,10 @@ async def test_report_export_and_audit_alias_on_postgres(env):
     # 応答の報告は記録・書き出しでき、アカウントを削除すると、監査ログの user_id は別の値に置き換わる
     ops, stores, _, _, database, user_id = env
     started = datetime.now(UTC)
-    await stores.set_relationship(user_id, CHARACTER, 1.0, "test", started)
-    done = await ops.report(user_id, CHARACTER, "inappropriate", "気になる返事だった", uuid.uuid4(), 2)
+    await stores.set_relationship(user_id, PERSONA, 1.0, "test", started)
+    done = await ops.report(user_id, PERSONA, "inappropriate", "気になる返事だった", uuid.uuid4(), 2)
     assert done["reported"]
-    exported = (await ops.export(user_id))["characters"][CHARACTER]
+    exported = (await ops.export(user_id))["personas"][PERSONA]
     assert [(r["reason"], r["note"], r["turn_no"]) for r in exported["reports"]] == [("inappropriate", "気になる返事だった", 2)]
     assert exported["security_events"] == []
 
@@ -236,20 +236,20 @@ async def test_ratings_upsert_export_summary_and_delete_on_postgres(env):
     # 応答への評価(0016): 同じターンは上書き、書き出しに入り、集計は件数と平均だけ、削除で消える
     ops, stores, _, _, database, user_id = env
     started = datetime.now(UTC)
-    await stores.set_relationship(user_id, CHARACTER, 1.0, "test", started)
+    await stores.set_relationship(user_id, PERSONA, 1.0, "test", started)
     session = uuid.uuid4()
-    context = {"character_version": 1, "response_mode": "full", "compose_mode": "single",
+    context = {"persona_version": 1, "response_mode": "full", "compose_mode": "single",
                "reply_model": "live-test-model", "reply_prompt_version": "draft-v5+single-v1"}  # fmt: skip
-    first = await ops.rate(user_id, CHARACTER, session, 2, {"overall": 2}, "最初", context)
-    again = await ops.rate(user_id, CHARACTER, session, 2, {"overall": 5, "empathy": 4}, "付け直し", context)
+    first = await ops.rate(user_id, PERSONA, session, 2, {"overall": 2}, "最初", context)
+    again = await ops.rate(user_id, PERSONA, session, 2, {"overall": 5, "empathy": 4}, "付け直し", context)
     assert first["id"] == again["id"]
-    (exported,) = (await ops.export(user_id))["characters"][CHARACTER]["ratings"]
+    (exported,) = (await ops.export(user_id))["personas"][PERSONA]["ratings"]
     assert (exported["overall"], exported["empathy"], exported["note"]) == (5, 4, "付け直し")
     rows = [r for r in await ops.rating_summary(started) if r["reply_model"] == "live-test-model"]
     assert len(rows) == 1 and rows[0]["n"] == 1 and rows[0]["overall"] == 5.0
     assert str(user_id) not in repr(rows) and "付け直し" not in repr(rows)
     # 別のユーザーからは、見えない(行レベルセキュリティ)
-    async with database.scoped_transaction(Scope(uuid.uuid4(), CHARACTER)) as conn:
+    async with database.scoped_transaction(Scope(uuid.uuid4(), PERSONA)) as conn:
         assert await (await conn.execute("SELECT count(*) FROM response_ratings")).fetchone() == (0,)
     # 集計を保存する(0017)。評価者の削除のあとも、保存した集計は残る
     label = f"live-test-{uuid.uuid4()}"

@@ -12,8 +12,8 @@ from mycompanion.llm.mock import MockLLMClient
 def test_turn_input_has_no_user_id():
     # user_id はクライアントが指定できない(§10.1)
     with pytest.raises(ValidationError):
-        TurnInput(channel="cli", character_id="char_001", text="こんにちは", user_id="x")
-    turn = TurnInput(channel="cli", character_id="char_001", text="こんにちは")
+        TurnInput(channel="cli", persona_id="char_001", text="こんにちは", user_id="x")
+    turn = TurnInput(channel="cli", persona_id="char_001", text="こんにちは")
     assert turn.capabilities.streaming is False
 
 

@@ -47,7 +47,7 @@ class EmotionContext:
     """感情推定に渡す文脈。"""
 
     history: list[HistoryTurn] = field(default_factory=list)  # 直近の数ターン
-    # キャラクタの話題ルールの話題(§5.2)。渡すと、各話題への関連度も同じ呼び出しで判定する
+    # ペルソナの話題ルールの話題(§5.2)。渡すと、各話題への関連度も同じ呼び出しで判定する
     rule_topics: list[str] = field(default_factory=list)
     # 話題ごとの補足(好みカタログの「照合のヒント」「照合しない例」)。`rule_topics` と同じ並び。なければ空文字
     rule_notes: list[str] = field(default_factory=list)
@@ -64,12 +64,12 @@ class LlmEmotionResult:
 
 @dataclass(frozen=True)
 class Persona:
-    """実行時のキャラクタ定義(`characters` の公開済みの版から読む)。
+    """実行時のペルソナ定義(`personas` の公開済みの版から読む)。
 
     `traits` は、公開時に解決して固定した基準値(関係値0のときの値。§6.3.3)。
     """
 
-    character_id: str
+    persona_id: str
     name: str
     persona_prompt: str = ""
     speech_style: str = ""
@@ -101,7 +101,7 @@ class DraftContext:
     canary: str = ""  # 漏洩の検出に使う目印(§13.5.3 の L3)
     # 検索された記憶(§9.3)。命令ではないデータとして渡す。(番号, 本文, 低信頼か)
     memories: list[tuple[str, str, bool]] = field(default_factory=list)
-    # 話題の候補(§8.7)。キャラクタが自分から話題を出すときだけ渡す。(番号, 本文)
+    # 話題の候補(§8.7)。ペルソナが自分から話題を出すときだけ渡す。(番号, 本文)
     topic_candidates: list[tuple[str, str]] = field(default_factory=list)
     # 話題に合うトピックの経過(§9.13)。(名前, 説明, 項目の行)。命令ではないデータとして渡す
     timeline: tuple[str, str, list[str]] | None = None
@@ -126,7 +126,7 @@ class FilterContext:
     avoid: list[str] = field(default_factory=list)
     ask_clarify: bool = False
     user_state: str = ""  # ユーザーの感情の要約(仮説として扱う)
-    companion_expression: str = ""  # キャラクタの感情表出の指示(なければ空)
+    companion_expression: str = ""  # ペルソナの感情表出の指示(なければ空)
     wishes: list[str] = field(default_factory=list)
     style_card: str = ""
     articulation: str = ""

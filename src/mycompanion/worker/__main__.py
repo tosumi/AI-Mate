@@ -80,17 +80,17 @@ async def open_context() -> AsyncIterator[Context]:
         manager = MemoryManager(memory_store, llm, settings, log=stores, topic_store=topic_store)
         account = AccountOps(PgAccountStore(database, cosmos, memory_store, topic_store))
 
-        async def close_session(user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, now: datetime) -> bool:
+        async def close_session(user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, now: datetime) -> bool:
             """無入力が続いたセッションを終了し、会話から短期記憶を書く(冪等。終了済みなら何もしない)。"""
-            persona = await stores.get_character(character_id)
+            persona = await stores.get_persona(persona_id)
             if persona is None:
                 return False
-            if not await stores.close_session_by_id(user_id, character_id, session_id, "idle_timeout", now):
+            if not await stores.close_session_by_id(user_id, persona_id, session_id, "idle_timeout", now):
                 return False
-            timezone = (await stores.load_turn_state(user_id, character_id, session_id, 0.0)).timezone
+            timezone = (await stores.load_turn_state(user_id, persona_id, session_id, 0.0)).timezone
             # 記憶の保存に同意していないユーザーの会話は、記憶にしない
             if (await account.status(user_id))["memory"]:
-                await manager.write_session(user_id, character_id, persona, session_id, now, timezone)
+                await manager.write_session(user_id, persona_id, persona, session_id, now, timezone)
             return True
 
         engine = Engine(llm, stores, settings, manager)
@@ -102,15 +102,15 @@ async def open_context() -> AsyncIterator[Context]:
             else None
         )
 
-        async def proactive(user_id: uuid.UUID, character_id: str, now: datetime) -> str:
+        async def proactive(user_id: uuid.UUID, persona_id: str, now: datetime) -> str:
             """自発発話を1組で判定し、条件を満たせば話しかけて、通知を送る(§15.1 の M8)。理由のコードを返す。"""
             consented = not (await account.status(user_id))["missing"]
-            result = await engine.proactive_turn(user_id, character_id, consented=consented, now=now)
+            result = await engine.proactive_turn(user_id, persona_id, consented=consented, now=now)
             if result.sent and push is not None:
-                persona = await stores.get_character(character_id)
+                persona = await stores.get_persona(persona_id)
                 try:
-                    # 通知の文面には、会話の内容を入れない(キャラクタ名と、メッセージがあることだけ)
-                    counts = await push.notify(user_id, "FureAI ペルソナ", f"{persona.name if persona else 'キャラクタ'}からメッセージがあります")
+                    # 通知の文面には、会話の内容を入れない(ペルソナ名と、メッセージがあることだけ)
+                    counts = await push.notify(user_id, "FureAI ペルソナ", f"{persona.name if persona else 'ペルソナ'}からメッセージがあります")
                     logger.info("通知: %s", counts)
                 except Exception as exc:  # noqa: BLE001 - 通知に失敗しても、話しかけたことは取り消さない
                     logger.warning("通知に失敗しました: %s", type(exc).__name__)
@@ -128,7 +128,7 @@ async def open_context() -> AsyncIterator[Context]:
             return True
 
         runner = JobRunner(
-            manager, stores.get_character, settings,
+            manager, stores.get_persona, settings,
             close_session=close_session, sensitive_allowed=account.sensitive_allowed, purge_audit_logs=purge,
             delete_identity=delete_identity if directory is not None else None, proactive=proactive,
         )  # fmt: skip

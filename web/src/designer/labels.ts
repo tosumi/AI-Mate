@@ -31,7 +31,7 @@ export const ADJUSTABLE_LABELS: Record<string, string> = {
   tone_softness: "口調のやわらかさ", distance: "距離感", talk_amount: "話す量", question_frequency: "質問の多さ", humor: "ユーモア",
 };
 export const FIXED_LABELS: Record<string, string> = {
-  first_person: "一人称", speech_endings: "語尾", catchphrases: "口癖", core_values: "価値観", character_name: "名前",
+  first_person: "一人称", speech_endings: "語尾", catchphrases: "口癖", core_values: "価値観", persona_name: "名前",
 };
 
 export const STRENGTH_LABELS: Record<string, string> = { weak: "弱い", medium: "ふつう", strong: "強い" };

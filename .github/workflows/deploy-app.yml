@@ -1,0 +1,136 @@
+# アプリの配信(再利用するワークフロー。branch-strategy.md の §3)。
+# - API と定期ジョブのイメージを差し替え、起動を確かめ、Web の画面を作って配信する。
+# - イメージは作らない(作るのは dev の配信だけ。stg・prd は写したイメージを使う。B25)。
+# - 呼び出し元(deploy.yml など)が、環境の名前と、変数の名前の前置き、コミットの SHA を渡す。
+#   値はリポジトリの変数から読む。無料のプランでは環境(Environments)が使えないため、
+#   環境ごとの変数は、名前に前置きを付けて置く(dev は前置きなし、stg は STG_、prd は PRD_。B23)。
+# - Azure へのサインインは OIDC。呼び出し元のジョブに id-token: write が要る。
+name: deploy-app
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 環境の名前(dev・stg・prd)。アプリの名前 mycomp-<環境>-api などに使う
+        type: string
+        required: true
+      var_prefix:
+        description: リポジトリの変数の名前の前置き(dev は空、stg は STG_、prd は PRD_)
+        type: string
+        required: false
+        default: ""
+      sha:
+        description: 配信するコミットの SHA(イメージのタグは先頭の12文字)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # OIDC のトークンを取るため
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ inputs.sha }}
+      APP: mycomp-${{ inputs.environment }}
+      RG: ${{ vars[format('{0}AZURE_RESOURCE_GROUP', inputs.var_prefix)] }}
+      ACR: ${{ vars[format('{0}AZURE_ACR_NAME', inputs.var_prefix)] }}
+    steps:
+      - name: 入力を確かめる
+        run: |
+          case "${{ inputs.environment }}" in dev | stg | prd) ;; *) echo "環境の名前が正しくありません" >&2; exit 1 ;; esac
+          if [ -z "$RG" ] || [ -z "$ACR" ]; then echo "リソースグループかレジストリの変数がありません" >&2; exit 1; fi
+
+      - uses: azure/login@v3.1.0 # 主版の目印(v3)は公開されていないので、正確な版を指定する
+        with:
+          client-id: ${{ vars[format('{0}AZURE_DEPLOY_CLIENT_ID', inputs.var_prefix)] }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.var_prefix)] }}
+
+      - name: API と定期ジョブを更新する
+        run: |
+          server=$(az acr show --name "$ACR" --query loginServer -o tsv)
+          image="$server/mycompanion:${SHA::12}"
+          az containerapp update -g "$RG" -n "$APP-api" --image "$image" --query properties.latestRevisionName -o tsv
+          az containerapp job update -g "$RG" -n "$APP-cycle" --image "$image" --query properties.provisioningState -o tsv
+
+      - name: 起動を確かめる(/readyz)
+        run: |
+          fqdn=$(az containerapp show -g "$RG" -n "$APP-api" --query properties.configuration.ingress.fqdn -o tsv)
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 30 "https://$fqdn/readyz"; then echo; exit 0; fi
+            sleep 15
+          done
+          echo "readyz が応答しません" >&2
+          exit 1
+
+  # Web の画面(Static Web Apps。本体仕様書 §15.1 の M7)。API の更新のあとに配信する。
+  # 配信用の鍵は GitHub に置かず、デプロイ用の ID で、その場で取り出す。
+  # 接続先(VITE_*)は、リポジトリの変数から入れる(どれも秘密情報ではない)。
+  web:
+    needs: api
+    # 接続先の変数(Web 用のアプリの登録)がそろうまでは、配信しない
+    if: vars[format('{0}WEB_ENTRA_CLIENT_ID', inputs.var_prefix)] != ''
+    runs-on: ubuntu-latest
+    env:
+      # 画面に埋め込む版(version.json)。なければ local-<時刻> になり、どのコミットの版か追えない(#32)
+      SHA: ${{ inputs.sha }}
+      APP: mycomp-${{ inputs.environment }}
+      RG: ${{ vars[format('{0}AZURE_RESOURCE_GROUP', inputs.var_prefix)] }}
+      VITE_API_URL: ${{ vars[format('{0}WEB_API_URL', inputs.var_prefix)] }}
+      VITE_ENTRA_AUTHORITY: ${{ vars[format('{0}WEB_ENTRA_AUTHORITY', inputs.var_prefix)] }}
+      VITE_ENTRA_TENANT_ID: ${{ vars[format('{0}WEB_ENTRA_TENANT_ID', inputs.var_prefix)] }}
+      VITE_ENTRA_CLIENT_ID: ${{ vars[format('{0}WEB_ENTRA_CLIENT_ID', inputs.var_prefix)] }}
+      VITE_API_SCOPE: ${{ vars[format('{0}WEB_API_SCOPE', inputs.var_prefix)] }}
+      # 応答ごとの評価を出すか。人間評価の期間だけ、変数 WEB_SHOW_RATINGS を true にして、配信し直す
+      VITE_SHOW_RATINGS: ${{ vars[format('{0}WEB_SHOW_RATINGS', inputs.var_prefix)] }}
+      # 運営者の画面(/ops。§15.1 の M9)。未設定なら、運営者の画面は「使えません」と表示する
+      VITE_OPS_TENANT_ID: ${{ vars[format('{0}WEB_OPS_TENANT_ID', inputs.var_prefix)] }}
+      VITE_OPS_CLIENT_ID: ${{ vars[format('{0}WEB_OPS_CLIENT_ID', inputs.var_prefix)] }}
+      VITE_OPS_API_SCOPE: ${{ vars[format('{0}WEB_OPS_API_SCOPE', inputs.var_prefix)] }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 画面を作る
+        run: |
+          npm ci
+          npm run build
+          node scripts/swa-config.mjs
+
+      - uses: azure/login@v3.1.0 # 主版の目印(v3)は公開されていないので、正確な版を指定する
+        with:
+          client-id: ${{ vars[format('{0}AZURE_DEPLOY_CLIENT_ID', inputs.var_prefix)] }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.var_prefix)] }}
+
+      - name: 配信する
+        # Azure 側の一時的な失敗(「Failure during content distribution」。2026-12-14 に3回)に備えて、
+        # 間をあけて最大3回まで試す(Issue #21)。1回の失敗に4分ほどかかるため、全体の上限を決めておく
+        timeout-minutes: 30
+        run: |
+          token=$(az staticwebapp secrets list -g "$RG" -n "$APP-web" --query properties.apiKey -o tsv)
+          echo "::add-mask::$token"
+          attempts=3
+          for i in $(seq 1 "$attempts"); do
+            if npx --yes @azure/static-web-apps-cli@2.1.0 deploy ./dist --deployment-token "$token" --env production; then
+              exit 0
+            fi
+            if [ "$i" -lt "$attempts" ]; then
+              echo "::warning::Web の配信に失敗しました($i/$attempts 回目)。2分後にやり直します"
+              sleep 120
+            fi
+          done
+          echo "Web の配信に $attempts 回失敗しました" >&2
+          exit 1

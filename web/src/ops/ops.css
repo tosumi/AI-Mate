@@ -109,7 +109,7 @@
 .ops-preview h3 { font-size: 1rem; margin: 0.4rem 0 0; }
 .ops-chat { display: flex; flex-direction: column; gap: 0.35rem; max-height: 22rem; overflow-y: auto; background: var(--ops-surface); border: 1px solid var(--ops-border); border-radius: 0.5rem; padding: 0.5rem 0.7rem; min-height: 4rem; }
 .ops-bubble { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ops-bubble.character { color: var(--ops-accent); }
+.ops-bubble.persona { color: var(--ops-accent); }
 .ops-chat-input { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .ops-chat-input input { flex: 1 1 16rem; font: inherit; padding: 0.35rem 0.5rem; border-radius: 0.4rem; border: 1px solid var(--ops-border); background: var(--ops-surface); color: var(--ops-fg); }
 .ops-checks { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.9rem; }

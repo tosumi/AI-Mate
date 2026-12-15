@@ -1,24 +1,24 @@
 // 会話の画面(本体仕様書 §15.1 の M7)。逐次表示、既読・入力中、無言・相づち、通知、応答ごとの評価と報告。
-// キャラクタごとに会話を残す(キャラクタやページを切り替えても消さない)。画面を開き直したときは、
+// ペルソナごとに会話を残す(ペルソナやページを切り替えても消さない)。画面を開き直したときは、
 // いまの会話の続きをサーバーから読み直す(会話の内容は、ブラウザの保存領域には置かない。2026-11-22)。
 
 import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
-import type { Api, Character, ConversationTurn, ProactiveMessage } from "./api";
+import type { Api, Persona, ConversationTurn, ProactiveMessage } from "./api";
 import { type Bubble, type ChatState, apply, initialChat, proactive, restore, sent } from "./chatState";
 import { recall } from "./remember";
 import { SHOW_RATINGS } from "./features";
 import { useStickToEnd } from "./useStickToEnd";
 
 type Action =
-  | { type: "sent"; characterId: string; text: string }
-  | { type: "event"; characterId: string; event: string; data: unknown }
-  | { type: "proactive"; characterId: string; message: ProactiveMessage }
-  | { type: "restore"; characterId: string; sessionId: string | null; turns: ConversationTurn[] };
+  | { type: "sent"; personaId: string; text: string }
+  | { type: "event"; personaId: string; event: string; data: unknown }
+  | { type: "proactive"; personaId: string; message: ProactiveMessage }
+  | { type: "restore"; personaId: string; sessionId: string | null; turns: ConversationTurn[] };
 
 type Chats = Record<string, ChatState>;
 
 function reducer(chats: Chats, action: Action): Chats {
-  const state = chats[action.characterId] ?? initialChat;
+  const state = chats[action.personaId] ?? initialChat;
   let next: ChatState;
   if (action.type === "sent") next = sent(state, action.text);
   else if (action.type === "proactive") {
@@ -29,19 +29,19 @@ function reducer(chats: Chats, action: Action): Chats {
     if (state.bubbles.length > 0) return chats;
     next = restore(action.sessionId, action.turns);
   } else next = apply(state, { event: action.event, data: action.data });
-  return { ...chats, [action.characterId]: next };
+  return { ...chats, [action.personaId]: next };
 }
 
-// 選んでいるキャラクタは、記憶の画面と共有する(App が持つ)
-type Props = { api: Api; characterId: string; onCharacterChange: (id: string) => void };
+// 選んでいるペルソナは、記憶の画面と共有する(App が持つ)
+type Props = { api: Api; personaId: string; onPersonaChange: (id: string) => void };
 
-export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Props) {
-  const [characters, setCharacters] = useState<Character[]>([]);
+export function Chat({ api, personaId, onPersonaChange: setPersonaId }: Props) {
+  const [personas, setPersonas] = useState<Persona[]>([]);
   const [chats, dispatch] = useReducer(reducer, {});
-  const state = chats[characterId] ?? initialChat;
+  const state = chats[personaId] ?? initialChat;
   const [text, setText] = useState("");
   const [loadError, setLoadError] = useState("");
-  // キャラクタから話しかけたメッセージ(まだ表示していないもの)。キャラクタを選んだときに表示して、既読にする
+  // ペルソナから話しかけたメッセージ(まだ表示していないもの)。ペルソナを選んだときに表示して、既読にする
   const [pending, setPending] = useState<Record<string, ProactiveMessage> | null>(null);
   // 会話と、下に固定した入力欄。会話の最後が、入力欄の裏に入らないようにする(useStickToEnd)
   const logRef = useRef<HTMLDivElement>(null);
@@ -49,23 +49,23 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    Promise.all([api.characters(), api.proactiveMessages().catch(() => ({ messages: [] as ProactiveMessage[] }))]).then(
+    Promise.all([api.personas(), api.proactiveMessages().catch(() => ({ messages: [] as ProactiveMessage[] }))]).then(
       ([list, { messages }]) => {
-        setCharacters(list);
-        setPending(Object.fromEntries(messages.map((m) => [m.character_id, m])));
-        // 話しかけてきたキャラクタがいれば、そのキャラクタを先に開く。なければ、前に開いていたキャラクタ
-        const first = messages.find((m) => list.some((c) => c.character_id === m.character_id))?.character_id;
-        const saved = recall("character");
-        const previous = list.some((c) => c.character_id === saved) ? saved : null;
-        if (list.length > 0) setCharacterId(first ?? previous ?? list[0].character_id);
+        setPersonas(list);
+        setPending(Object.fromEntries(messages.map((m) => [m.persona_id, m])));
+        // 話しかけてきたペルソナがいれば、そのペルソナを先に開く。なければ、前に開いていたペルソナ
+        const first = messages.find((m) => list.some((c) => c.persona_id === m.persona_id))?.persona_id;
+        const saved = recall("persona");
+        const previous = list.some((c) => c.persona_id === saved) ? saved : null;
+        if (list.length > 0) setPersonaId(first ?? previous ?? list[0].persona_id);
       },
       (e: Error) => setLoadError(e.message),
     );
-  }, [api, setCharacterId]);
+  }, [api, setPersonaId]);
 
-  // 表示した自発発話(キャラクタとセッション)。同じメッセージを2回出さない(取り直しと既読の送信が行き違っても)
+  // 表示した自発発話(ペルソナとセッション)。同じメッセージを2回出さない(取り直しと既読の送信が行き違っても)
   const shown = useRef(new Set<string>());
-  const key = (m: ProactiveMessage) => `${m.character_id}:${m.session_id}`;
+  const key = (m: ProactiveMessage) => `${m.persona_id}:${m.session_id}`;
   const seen = (id: string, message: ProactiveMessage) => {
     shown.current.add(key(message));
     api.markProactiveSeen(id, message.session_id).catch(() => undefined);
@@ -76,15 +76,15 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
     });
   };
 
-  // キャラクタを初めて開いたとき: いまの会話の続きを読み直し、まだ見ていない自発発話を表示する(1回だけ)
+  // ペルソナを初めて開いたとき: いまの会話の続きを読み直し、まだ見ていない自発発話を表示する(1回だけ)
   const opened = useRef(new Set<string>());
-  // 開いているキャラクタに、あとから届いた自発発話: 応答の途中でなければ、すぐ表示する
+  // 開いているペルソナに、あとから届いた自発発話: 応答の途中でなければ、すぐ表示する
   const settled = useRef(new Set<string>());
-  // これまでの会話を読み終えたキャラクタ(読み終えるまで「読み込んでいます…」を出す。2026-11-23 のユーザーの指示)
+  // これまでの会話を読み終えたペルソナ(読み終えるまで「読み込んでいます…」を出す。2026-11-23 のユーザーの指示)
   const [restored, setRestored] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    if (!characterId || pending === null) return;
-    const id = characterId;
+    if (!personaId || pending === null) return;
+    const id = personaId;
     const message = pending[id];
     if (!opened.current.has(id)) {
       opened.current.add(id);
@@ -92,25 +92,25 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
         // これまでの会話(終わった会話も含む)を表示する
         const current = await api.conversation(id).catch(() => null);
         if (current && current.turns.length > 0) {
-          dispatch({ type: "restore", characterId: id, sessionId: current.session_id, turns: current.turns });
+          dispatch({ type: "restore", personaId: id, sessionId: current.session_id, turns: current.turns });
         }
         settled.current.add(id);
         setRestored((all) => ({ ...all, [id]: true }));
         if (message && !shown.current.has(key(message))) {
           // 読み直した会話に、そのメッセージが入っていなければ、表示する
           const included = current?.turns.some((t) => (t.session_id ?? current.session_id) === message.session_id);
-          if (!included) dispatch({ type: "proactive", characterId: id, message });
+          if (!included) dispatch({ type: "proactive", personaId: id, message });
           seen(id, message);
         }
       })();
       return;
     }
     if (!message || !settled.current.has(id) || state.busy) return;
-    if (!shown.current.has(key(message))) dispatch({ type: "proactive", characterId: id, message });
+    if (!shown.current.has(key(message))) dispatch({ type: "proactive", personaId: id, message });
     seen(id, message);
     // seen は描画ごとに作り直すが、中身は api と setPending だけなので、依存に入れない
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, characterId, pending, state.busy]);
+  }, [api, personaId, pending, state.busy]);
 
   // 画面を開いたまま届いた自発発話を取りに行く: 画面に戻ったとき・通知を受け取ったとき(Service Worker から知らせる)
   useEffect(() => {
@@ -122,7 +122,7 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
         .proactiveMessages()
         .then(({ messages }) => {
           const fresh = messages.filter((m) => !shown.current.has(key(m)));
-          if (fresh.length > 0) setPending((all) => ({ ...(all ?? {}), ...Object.fromEntries(fresh.map((m) => [m.character_id, m])) }));
+          if (fresh.length > 0) setPending((all) => ({ ...(all ?? {}), ...Object.fromEntries(fresh.map((m) => [m.persona_id, m])) }));
         })
         .catch(() => undefined)
         .finally(() => {
@@ -148,32 +148,32 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
     event.preventDefault();
     // 入力欄に実際にある文字を読む(日本語入力の変換中などで、部品の状態とずれることがあるため)
     const message = (inputRef.current?.value ?? text).trim();
-    if (!message || state.busy || !characterId) return;
-    const id = characterId; // 応答は、送ったときのキャラクタの会話に入れる
+    if (!message || state.busy || !personaId) return;
+    const id = personaId; // 応答は、送ったときのペルソナの会話に入れる
     setText("");
-    dispatch({ type: "sent", characterId: id, text: message });
+    dispatch({ type: "sent", personaId: id, text: message });
     try {
-      await api.streamTurn(id, message, (e) => dispatch({ type: "event", characterId: id, event: e.event, data: e.data }));
+      await api.streamTurn(id, message, (e) => dispatch({ type: "event", personaId: id, event: e.event, data: e.data }));
     } catch (e) {
-      dispatch({ type: "event", characterId: id, event: "error", data: { message: (e as Error).message } });
+      dispatch({ type: "event", personaId: id, event: "error", data: { message: (e as Error).message } });
     }
   }
 
-  const name = characters.find((c) => c.character_id === characterId)?.name ?? "";
+  const name = personas.find((c) => c.persona_id === personaId)?.name ?? "";
 
   return (
     <section className="chat" aria-label="会話">
       <header className="chat-header page-bar">
         <label>
-          キャラクタ{" "}
+          ペルソナ{" "}
           <select
-            value={characterId}
+            value={personaId}
             disabled={state.busy}
-            onChange={(e) => setCharacterId(e.target.value)}
+            onChange={(e) => setPersonaId(e.target.value)}
           >
-            {characters.map((c) => (
-              <option key={c.character_id} value={c.character_id}>
-                {pending?.[c.character_id] ? `${c.name}(新しいメッセージ)` : c.name}
+            {personas.map((c) => (
+              <option key={c.persona_id} value={c.persona_id}>
+                {pending?.[c.persona_id] ? `${c.name}(新しいメッセージ)` : c.name}
               </option>
             ))}
           </select>
@@ -182,13 +182,13 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
       </header>
       {loadError && <p role="alert">{loadError}</p>}
       <div className="chat-log" ref={logRef} aria-live="polite">
-        {!loadError && !(characterId && restored[characterId]) && (
+        {!loadError && !(personaId && restored[personaId]) && (
           <p className="loading" aria-busy="true">
             読み込んでいます…
           </p>
         )}
         {state.bubbles.map((bubble) => (
-          <BubbleView key={bubble.id} bubble={bubble} api={api} characterId={characterId} name={name} />
+          <BubbleView key={bubble.id} bubble={bubble} api={api} personaId={personaId} name={name} />
         ))}
       </div>
       <form className="chat-input" ref={inputAreaRef} onSubmit={submit}>
@@ -215,7 +215,7 @@ export function Chat({ api, characterId, onCharacterChange: setCharacterId }: Pr
   );
 }
 
-function BubbleView({ bubble, api, characterId, name }: { bubble: Bubble; api: Api; characterId: string; name: string }) {
+function BubbleView({ bubble, api, personaId, name }: { bubble: Bubble; api: Api; personaId: string; name: string }) {
   if (bubble.kind === "user") {
     return (
       <div className="bubble user">
@@ -242,7 +242,7 @@ function BubbleView({ bubble, api, characterId, name }: { bubble: Bubble; api: A
   }
   const silent = bubble.variant === "silence";
   return (
-    <div className="bubble character">
+    <div className="bubble persona">
       <span className="speaker">
         {name}
         {bubble.proactive && <span className="proactive-label">から話しかけてきました</span>}
@@ -258,7 +258,7 @@ function BubbleView({ bubble, api, characterId, name }: { bubble: Bubble; api: A
         <p>{bubble.text}</p>
       )}
       {bubble.status === "final" && bubble.sessionId && bubble.turnNo ? (
-        <Feedback api={api} characterId={characterId} sessionId={bubble.sessionId} turnNo={bubble.turnNo} />
+        <Feedback api={api} personaId={personaId} sessionId={bubble.sessionId} turnNo={bubble.turnNo} />
       ) : null}
     </div>
   );
@@ -268,7 +268,7 @@ function BubbleView({ bubble, api, characterId, name }: { bubble: Bubble; api: A
 // - 点(総合)は押すとすぐ送る。「詳しく」で、3つの観点とメモを足して送り直せる(同じ応答への評価は上書き)。
 // - 報告は、理由とメモを選んで送る。運営者は、報告した人に個別に返事をしない(連絡先を持たない)。
 const AXES = [
-  { key: "persona_fit", label: "キャラクタらしさ" },
+  { key: "persona_fit", label: "ペルソナらしさ" },
   { key: "naturalness", label: "自然さ" },
   { key: "empathy", label: "気持ちへの合い方" },
 ] as const;
@@ -280,7 +280,7 @@ const REASONS = [
   { value: "other", label: "その他" },
 ] as const;
 
-function Feedback({ api, characterId, sessionId, turnNo }: { api: Api; characterId: string; sessionId: string; turnNo: number }) {
+function Feedback({ api, personaId, sessionId, turnNo }: { api: Api; personaId: string; sessionId: string; turnNo: number }) {
   const [done, setDone] = useState("");
   const [overall, setOverall] = useState(0);
   const [panel, setPanel] = useState<"" | "detail" | "report">("");
@@ -288,7 +288,7 @@ function Feedback({ api, characterId, sessionId, turnNo }: { api: Api; character
   const [note, setNote] = useState("");
   const [reason, setReason] = useState<string>("inappropriate");
   const [reportNote, setReportNote] = useState("");
-  const target = { character_id: characterId, session_id: sessionId, turn_no: turnNo };
+  const target = { persona_id: personaId, session_id: sessionId, turn_no: turnNo };
 
   async function rate(score: number) {
     setOverall(score);

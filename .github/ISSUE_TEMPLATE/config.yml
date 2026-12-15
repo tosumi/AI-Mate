@@ -1,0 +1,2 @@
+# 白紙の Issue も作れるようにしておく(バグの報告や、メモなど)
+blank_issues_enabled: true

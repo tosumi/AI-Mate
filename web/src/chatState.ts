@@ -5,13 +5,13 @@ export type Bubble =
   | { id: number; kind: "user"; text: string; read: boolean }
   | {
       id: number;
-      kind: "character";
+      kind: "persona";
       text: string;
       status: "typing" | "streaming" | "final";
       variant: "message" | "silence" | "backchannel";
       sessionId?: string;
       turnNo?: number;
-      proactive?: boolean; // キャラクタから話しかけたメッセージ
+      proactive?: boolean; // ペルソナから話しかけたメッセージ
     }
   | { id: number; kind: "notice"; text: string }
   | { id: number; kind: "error"; text: string };
@@ -31,11 +31,11 @@ export function sent(state: ChatState, text: string): ChatState {
   };
 }
 
-/** キャラクタから話しかけたメッセージを、会話の最初に置く(評価・報告のため、セッションとターン番号を付ける)。 */
+/** ペルソナから話しかけたメッセージを、会話の最初に置く(評価・報告のため、セッションとターン番号を付ける)。 */
 export function proactive(state: ChatState, message: { text: string; sessionId: string; turnNo: number }): ChatState {
   const bubble: Bubble = {
     id: state.nextId,
-    kind: "character",
+    kind: "persona",
     text: message.text,
     status: "final",
     variant: "message",
@@ -56,14 +56,14 @@ export function restore(
   for (const turn of turns) {
     const target = { sessionId: turn.session_id ?? sessionId ?? "", turnNo: turn.turn_no };
     if (turn.response_mode === "proactive") {
-      bubbles.push({ id: id++, kind: "character", text: turn.reply_text ?? "", status: "final", variant: "message", ...target, proactive: true });
+      bubbles.push({ id: id++, kind: "persona", text: turn.reply_text ?? "", status: "final", variant: "message", ...target, proactive: true });
       continue;
     }
     if (turn.user_input) bubbles.push({ id: id++, kind: "user", text: turn.user_input, read: true });
     if (turn.response_mode === "notice") continue; // 通知の文面は、読み直さない(その場の案内)
     const variant = turn.response_mode === "silence" ? "silence" : turn.response_mode === "backchannel" ? "backchannel" : "message";
     const text = variant === "silence" ? "" : (turn.reply_text ?? "");
-    bubbles.push({ id: id++, kind: "character", text, status: "final", variant, ...target });
+    bubbles.push({ id: id++, kind: "persona", text, status: "final", variant, ...target });
   }
   return { bubbles, nextId: id, busy: false };
 }
@@ -73,7 +73,7 @@ export function apply(state: ChatState, { event, data }: Event): ChatState {
   const body = (data ?? {}) as Record<string, unknown>;
   const bubbles = [...state.bubbles];
   const lastUser = findLast(bubbles, (b) => b.kind === "user");
-  const current = findLast(bubbles, (b) => b.kind === "character" && b.status !== "final");
+  const current = findLast(bubbles, (b) => b.kind === "persona" && b.status !== "final");
   const push = (bubble: Bubble) => ({ ...state, bubbles: [...bubbles, bubble], nextId: state.nextId + 1 });
   const update = (index: number, bubble: Bubble) => {
     bubbles[index] = bubble;
@@ -85,16 +85,16 @@ export function apply(state: ChatState, { event, data }: Event): ChatState {
       // 既読
       return lastUser >= 0 ? update(lastUser, { ...(bubbles[lastUser] as Bubble & { kind: "user" }), read: true }) : state;
     case "typing":
-      return push({ id: state.nextId, kind: "character", text: "", status: "typing", variant: "message" });
+      return push({ id: state.nextId, kind: "persona", text: "", status: "typing", variant: "message" });
     case "delta": {
       if (current < 0) return state;
-      const bubble = bubbles[current] as Bubble & { kind: "character" };
+      const bubble = bubbles[current] as Bubble & { kind: "persona" };
       return update(current, { ...bubble, text: bubble.text + String(body.text ?? ""), status: "streaming" });
     }
     case "retract": {
       // 流した文字を取り消す(確認に引っかかった、最終の応答が違う)。入力中の表示に戻す
       if (current < 0) return state;
-      const bubble = bubbles[current] as Bubble & { kind: "character" };
+      const bubble = bubbles[current] as Bubble & { kind: "persona" };
       return update(current, { ...bubble, text: "", status: "typing" });
     }
     case "message":
@@ -103,10 +103,10 @@ export function apply(state: ChatState, { event, data }: Event): ChatState {
       const variant = event === "message" ? "message" : event;
       const text = event === "silence" ? "" : String(body.text ?? "");
       if (current >= 0) {
-        const bubble = bubbles[current] as Bubble & { kind: "character" };
+        const bubble = bubbles[current] as Bubble & { kind: "persona" };
         return update(current, { ...bubble, text, status: "final", variant });
       }
-      return push({ id: state.nextId, kind: "character", text, status: "final", variant });
+      return push({ id: state.nextId, kind: "persona", text, status: "final", variant });
     }
     case "notice":
       return push({ id: state.nextId, kind: "notice", text: String(body.text ?? "") });
@@ -115,18 +115,18 @@ export function apply(state: ChatState, { event, data }: Event): ChatState {
       const sessionId = String(body.session_id ?? "");
       const turnNo = Number(body.turn_no ?? 0);
       const next = bubbles.map((b) =>
-        b.kind === "character" && b.status !== "final" ? { ...b, status: "final" as const } : b,
+        b.kind === "persona" && b.status !== "final" ? { ...b, status: "final" as const } : b,
       );
       for (let i = next.length - 1; i >= 0; i--) {
         const b = next[i];
         if (b.kind === "user") break;
-        if (b.kind === "character") next[i] = { ...b, sessionId, turnNo };
+        if (b.kind === "persona") next[i] = { ...b, sessionId, turnNo };
       }
       return { ...state, bubbles: next, busy: false };
     }
     case "error": {
       // 入力中のままの吹き出しを消して、案内を出す
-      const kept = bubbles.filter((b) => !(b.kind === "character" && b.status !== "final"));
+      const kept = bubbles.filter((b) => !(b.kind === "persona" && b.status !== "final"));
       return {
         bubbles: [...kept, { id: state.nextId, kind: "error", text: String(body.message ?? "応答を作れませんでした。") }],
         nextId: state.nextId + 1,

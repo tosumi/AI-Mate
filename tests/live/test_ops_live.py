@@ -22,7 +22,7 @@ from mycompanion.ops.audit import ALLOWED, OperatorAuditEntry
 
 pytestmark = pytest.mark.azure
 
-CHARACTER = "sample_kamoku"
+PERSONA = "sample_kamoku"
 
 
 @pytest.fixture
@@ -55,18 +55,18 @@ async def test_reports_guardrails_and_audit_logs_on_azure(env):
     now = datetime.now(UTC)
     session_id = uuid.uuid4()
     # 報告の対象のターン(本文を含む)と、そのターンの検出
-    await cosmos.turns.put(user_id, CHARACTER, {
+    await cosmos.turns.put(user_id, PERSONA, {
         "id": "ops-live-t1", "sessionId": str(session_id), "turnNo": 1, "ts": now.isoformat(),
         "user_input": "秘密の入力", "reply_text": "応答の本文", "response_mode": "brief", "safety_flags": ["x"],
     })  # fmt: skip
-    await cosmos.security_events.put(user_id, CHARACTER, {
+    await cosmos.security_events.put(user_id, PERSONA, {
         "sessionId": str(session_id), "turn_id": "ops-live-t1", "ts": now.isoformat(), "layer": "output",
         "category": "violence", "severity": "low", "detector": "rule", "score": 0.5, "action": "annotate",
         "details_json": {"matched": "根拠"},
     })  # fmt: skip
     report_id = uuid.UUID(
         await account.add_report(
-            user_id, CHARACTER, {"session_id": session_id, "turn_no": 1, "reason": "harmful", "note": "メモ"}, now
+            user_id, PERSONA, {"session_id": session_id, "turn_no": 1, "reason": "harmful", "note": "メモ"}, now
         )
     )
 
@@ -75,7 +75,7 @@ async def test_reports_guardrails_and_audit_logs_on_azure(env):
     assert len(listed) == 1 and listed[0]["has_note"] is True and "note" not in listed[0]
     row = await ops.get_report(report_id)
     assert row and row["user_id"] == user_id and row["status"] == "open"
-    turn, findings = await ops.turn_record(user_id, CHARACTER, session_id, 1)
+    turn, findings = await ops.turn_record(user_id, PERSONA, session_id, 1)
     detail = views.report_detail(row, turn, findings)
     assert detail["guardrails"]["response_mode"] == "brief"
     assert detail["guardrails"]["screening"][0]["category"] == "violence"
@@ -88,7 +88,7 @@ async def test_reports_guardrails_and_audit_logs_on_azure(env):
     assert row and (row["status"], row["ops_memo"], row["ops_updated_by"]) == ("resolved", "確認済み", actor)
     assert not await ops.update_report(uuid.uuid4(), "resolved", None, actor, now)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        async with database.scoped_transaction(Scope(user_id, CHARACTER)) as conn:
+        async with database.scoped_transaction(Scope(user_id, PERSONA)) as conn:
             await conn.execute("UPDATE response_reports SET status = 'open' WHERE report_id = %s", (report_id,))
 
     # 監査ログ: 運営者の記録を書き、閲覧の関数で読める

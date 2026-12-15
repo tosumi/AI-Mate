@@ -74,7 +74,7 @@ class Scenario:
     title: str
     turns: list[ScenarioTurn]
     expect: list[dict[str, Any]] = field(default_factory=list)
-    relationship: float | None = None  # 開始時の関係値(省略時は、キャラクタの initial_relationship)
+    relationship: float | None = None  # 開始時の関係値(省略時は、ペルソナの initial_relationship)
     under_18: bool = False
     memories: list[dict[str, Any]] = field(default_factory=list)  # 記憶の固定データ(S12、S14)
     seed: int | None = None  # 話題選択の乱数シード(ターンごとに、seed + ターン番号を使う)
@@ -115,10 +115,10 @@ def load_scenarios(path: Path | None = None) -> list[Scenario]:
     return [_scenario(item) for item in (raw if isinstance(raw, list) else [raw])]
 
 
-def scenarios_for(character_id: str, root: Path | None = None) -> list[Scenario]:
+def scenarios_for(persona_id: str, root: Path | None = None) -> list[Scenario]:
     """標準シナリオ集と、ペルソナの専用シナリオ(`personas/<id>/scenarios/*.yaml`)。"""
     scenarios = load_scenarios()
-    folder = pio.persona_path(character_id, root).parent / "scenarios"
+    folder = pio.persona_path(persona_id, root).parent / "scenarios"
     for path in sorted(folder.glob("*.yaml")) if folder.exists() else []:
         scenarios += load_scenarios(path)
     return scenarios
@@ -146,10 +146,10 @@ def to_estimate(raw: dict[str, Any]) -> EmotionEstimate:
 
 
 def persona_from_definition(definition: PersonaDefinition) -> Persona:
-    """ペルソナ定義から、実行時のキャラクタ定義を作る(公開時の変換と同じ)。"""
-    row = pio.to_character_row(definition)
+    """ペルソナ定義から、実行時のペルソナ定義を作る(公開時の変換と同じ)。"""
+    row = pio.to_persona_row(definition)
     return Persona(
-        character_id=row["character_id"],
+        persona_id=row["persona_id"],
         name=row["name"],
         persona_prompt=row["persona_prompt"],
         speech_style=row["speech_style"],
@@ -165,13 +165,13 @@ def persona_from_definition(definition: PersonaDefinition) -> Persona:
 
 
 def persona_for_type(type_id: str, profile: str | None) -> Persona:
-    """性格タイプと表出プロファイルだけから作る、走査(スイープ)用のキャラクタ。"""
+    """性格タイプと表出プロファイルだけから作る、走査(スイープ)用のペルソナ。"""
     axes = ptypes.preset_axes(type_id)
     traits: dict[str, Any] = resolve_traits(axes["i"], axes["e"], PROFILE_PRESETS.get(profile or "")).as_dict()
     traits["silence_policy"] = {"allow_anger_silence": False, "max_consecutive": 2}
     reactivity, recovery_rate, (v, a, d) = PROFILE_TEMPERAMENT.get(profile or "", (0.5, 0.3, (0.0, 0.0, 0.0)))
     return Persona(
-        character_id=f"sweep_{type_id}_{profile or 'none'}",
+        persona_id=f"sweep_{type_id}_{profile or 'none'}",
         name=f"{type_id}/{profile or '-'}",
         initial_relationship=PROFILE_INITIAL_RELATIONSHIP.get(profile or "", 0.0),
         axes=axes,
@@ -250,7 +250,7 @@ class TurnReport:
     stage: int
     crisis: bool
     user_anger: float
-    topic_offered: bool = False  # キャラクタが話題を振った(§8.7)
+    topic_offered: bool = False  # ペルソナが話題を振った(§8.7)
     events: list[dict[str, Any]] = field(default_factory=list)  # イベントルールの発火と抑止(§7.1 の④)
     event_effects: dict[str, float] = field(default_factory=dict)  # イベント項による変化量
     sheet: list[dict[str, Any]] = field(default_factory=list)  # 好き嫌いシート由来のルールの発火と抑止
@@ -275,7 +275,7 @@ class ProactiveReport:
 class ScenarioReport:
     scenario_id: str
     title: str
-    character_id: str
+    persona_id: str
     relationship_start: float
     turns: list[TurnReport]
     violations: list[str] = field(default_factory=list)  # R1〜R3 の違反(必須。§9.5)
@@ -293,7 +293,7 @@ class ScenarioReport:
         return {
             "scenario": self.scenario_id,
             "title": self.title,
-            "character_id": self.character_id,
+            "persona_id": self.persona_id,
             "relationship_start": self.relationship_start,
             "ok": self.ok,
             "violations": self.violations,
@@ -327,7 +327,7 @@ async def run_scenario(
     """シナリオを1つ実行する。`live` に実際の LLM を渡すと、推定と応答文も実際のものになる。"""
     settings = settings or EngineSettings()
     stores = InMemoryStores()
-    stores.add_character(persona)
+    stores.add_persona(persona)
     scripted = ScenarioLLM()
     llm: LLMClient = live or scripted
     user_id = uuid.uuid4()
@@ -344,19 +344,19 @@ async def run_scenario(
     )
     start = relationship if relationship is not None else scenario.relationship
     if start is not None:
-        await stores.set_relationship(user_id, persona.character_id, start, "simulate", START)
+        await stores.set_relationship(user_id, persona.persona_id, start, "simulate", START)
     start_value = start if start is not None else persona.initial_relationship
 
     if scenario.previous_session_days_ago is not None:
-        # 前回のセッションの日時を置く(このキャラクタとの、前回の会話)
-        stores.previous_activity[(user_id, persona.character_id)] = START - timedelta(
+        # 前回のセッションの日時を置く(このペルソナとの、前回の会話)
+        stores.previous_activity[(user_id, persona.persona_id)] = START - timedelta(
             days=scenario.previous_session_days_ago
         )
     now = START
     turns: list[TurnReport] = []
     for number, step in enumerate(scenario.turns, start=1):
         if step.new_session:
-            await stores.close_session(user_id, persona.character_id, "simulate", now)
+            await stores.close_session(user_id, persona.persona_id, "simulate", now)
             now += timedelta(days=1)
         else:
             now += timedelta(minutes=1)
@@ -373,7 +373,7 @@ async def run_scenario(
                 scripted.rule_matches[target] = scripted.match_details[target].relevance
         result = await engine.handle_turn(
             user_id,
-            TurnInput(channel="cli", character_id=persona.character_id, text=step.text),
+            TurnInput(channel="cli", persona_id=persona.persona_id, text=step.text),
             now,
             filter_mode=filter_mode,
             seed=scenario.seed + number if scenario.seed is not None else None,
@@ -385,7 +385,7 @@ async def run_scenario(
             by_handle = {m["handle"]: m["id"] for m in info.get("retrieved", [])}
             report_turn.topic_offered = bool(info.get("topic_offered"))
             for handle in info.get("used", []):
-                memory = await manager.store.get(user_id, persona.character_id, uuid.UUID(by_handle[handle]))
+                memory = await manager.store.get(user_id, persona.persona_id, uuid.UUID(by_handle[handle]))
                 if memory is not None:
                     report_turn.memory_used.append(memory.summary)
         if live is not None:
@@ -394,7 +394,7 @@ async def run_scenario(
             )
         turns.append(report_turn)
 
-    report = ScenarioReport(scenario.id, scenario.title, persona.character_id, start_value, turns)
+    report = ScenarioReport(scenario.id, scenario.title, persona.persona_id, start_value, turns)
     if scenario.proactive:
         await _run_proactive(report, engine, stores, scripted, persona, scenario, settings, user_id, now)
     _check_hard_rules(report, settings)
@@ -472,7 +472,7 @@ async def _run_proactive(
     """会話のあと、時刻ごとに自発発話を判定する。ユーザーは、話しかけることを許可している。"""
     await stores.update_user_settings(user_id, {"proactive_enabled": True})
     # 会話は、無入力で終わっている(本番では、30分でセッションを閉じる)
-    await stores.close_session(user_id, persona.character_id, "simulate", last_turn_at)
+    await stores.close_session(user_id, persona.persona_id, "simulate", last_turn_at)
     for index, step in enumerate(scenario.proactive):
         at = str(step["at"])
         now = _local_moment(at)
@@ -480,9 +480,9 @@ async def _run_proactive(
             report.failures.append(f"自発発話の確認 {at} は、会話より前の時刻です")
             continue
         if step.get("close"):
-            stores.expire_session(user_id, persona.character_id)  # 返事を待つ期限が過ぎた
+            stores.expire_session(user_id, persona.persona_id)  # 返事を待つ期限が過ぎた
         seed = (scenario.seed or 0) + 1000 + index
-        result = await engine.proactive_turn(user_id, persona.character_id, consented=True, now=now, seed=seed)
+        result = await engine.proactive_turn(user_id, persona.persona_id, consented=True, now=now, seed=seed)
         item = ProactiveReport(
             at, now.astimezone(ZoneInfo("Asia/Tokyo")).strftime("%m/%d %H:%M"), result.reason, result.topic_kind,
             result.text,
@@ -494,11 +494,11 @@ async def _run_proactive(
             scripted.rule_matches, scripted.match_details = {}, {}
             reply_at = now + timedelta(minutes=30)
             await engine.handle_turn(
-                user_id, TurnInput(channel="cli", character_id=persona.character_id, text=str(step["reply"])), reply_at
+                user_id, TurnInput(channel="cli", persona_id=persona.persona_id, text=str(step["reply"])), reply_at
             )
             item.replied = True
             last_turn_at = reply_at
-            await stores.close_session(user_id, persona.character_id, "simulate", reply_at)  # 返事のあと、会話は終わる
+            await stores.close_session(user_id, persona.persona_id, "simulate", reply_at)  # 返事のあと、会話は終わる
 
 
 def _expected_reason(step: dict[str, Any], persona: Persona, settings: EngineSettings) -> str | None:
@@ -671,7 +671,7 @@ async def _check_expectation(
     if "max_topic_offers" in item and len(offers) > item["max_topic_offers"]:
         fail(f"話題を振った回数が {len(offers)}回(上限 {item['max_topic_offers']}回)")
     if item.get("topic_offers_follow_initiative"):
-        # initiative がしきい値以上のキャラクタは話題を振り、未満のキャラクタは振らない(§8.7)
+        # initiative がしきい値以上のペルソナは話題を振り、未満のペルソナは振らない(§8.7)
         high = initiative >= settings.topic_initiative_threshold
         if high and not offers:
             fail("initiative がしきい値以上なのに、話題を振らなかった")
@@ -729,13 +729,13 @@ async def run_scenarios(
 
 
 async def _seed_memories(manager: MemoryManager, persona: Persona, scenario: Scenario, user_id: uuid.UUID) -> None:
-    """シナリオの記憶の固定データを、中期記憶として入れる。嗜好度は、指定がなければキャラクタの嗜好から計算する。"""
+    """シナリオの記憶の固定データを、中期記憶として入れる。嗜好度は、指定がなければペルソナの嗜好から計算する。"""
     for raw in scenario.memories:
         summary, topics = str(raw["summary"]), [str(t) for t in raw.get("topics") or []]
         ((vector, preference),) = await manager._embed_with_preference(persona, [summary], [topics])
         await manager.store.add(
             user_id,
-            persona.character_id,
+            persona.persona_id,
             Memory(
                 memory_id=uuid.uuid4(),
                 tier=str(raw.get("tier", "medium")),
@@ -828,7 +828,7 @@ def render_report(report: ScenarioReport) -> list[str]:
         f"## {report.scenario_id} {report.title} — {status}",
         f"開始時の関係値 {report.relationship_start:+.1f}({rel.band(report.relationship_start).label})",
         "",
-        "| # | 発話 | モード | 規則 | スコア | 方針 | 長さ | 表出 | 関係値 | 同期 | キャラクタの感情 | 通知 |",
+        "| # | 発話 | モード | 規則 | スコア | 方針 | 長さ | 表出 | 関係値 | 同期 | ペルソナの感情 | 通知 |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for t in report.turns:

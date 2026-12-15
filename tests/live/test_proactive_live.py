@@ -22,7 +22,7 @@ from mycompanion.llm.mock import MockLLMClient
 
 pytestmark = pytest.mark.azure
 
-CHARACTER = "sample_kuchibeta"
+PERSONA = "sample_kuchibeta"
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ async def env():
 def _record(now: datetime) -> TurnRecord:
     return TurnRecord(
         turn_id=str(uuid.uuid4()), session_id=uuid.uuid4(), ts=now, user_input="", draft_text="そういえば、面接どうだった?",
-        filtered_text="そういえば、面接どうだった?", response_mode="proactive", filter_mode="off", character_version=1,
+        filtered_text="そういえば、面接どうだった?", response_mode="proactive", filter_mode="off", persona_version=1,
         reply_text="そういえば、面接どうだった?", compose_mode="single", reply_model="mock",
         reply_prompt_version="mock+proactive-v1",
     )  # fmt: skip
@@ -64,16 +64,16 @@ async def test_setting_snapshot_record_and_reply(env):
     assert (await stores.update_user_settings(user_id, {"proactive_enabled": True})).proactive_enabled is True
 
     now = datetime.now(UTC)
-    empty = await stores.proactive_snapshot(user_id, CHARACTER, now)
+    empty = await stores.proactive_snapshot(user_id, PERSONA, now)
     assert (empty.last_activity_at, empty.unanswered, empty.sent_today, empty.session_active) == (None, 0, 0, False)
 
     # 自発発話: 新しいセッションの最初のターン。返事のない数と、1日の回数が増える
-    saved = await stores.record_proactive(user_id, CHARACTER, _record(now), now, now + timedelta(hours=48))
+    saved = await stores.record_proactive(user_id, PERSONA, _record(now), now, now + timedelta(hours=48))
     assert saved.turn_no == 1
-    snap = await stores.proactive_snapshot(user_id, CHARACTER, now)
+    snap = await stores.proactive_snapshot(user_id, PERSONA, now)
     assert (snap.unanswered, snap.sent_today, snap.session_active) == (1, 1, True)
     assert abs((snap.last_activity_at - now).total_seconds()) < 1
-    assert await stores.recent_turns(user_id, CHARACTER, saved.session_id, 10) == [
+    assert await stores.recent_turns(user_id, PERSONA, saved.session_id, 10) == [
         ("assistant", "そういえば、面接どうだった?")
     ]
 
@@ -81,26 +81,26 @@ async def test_setting_snapshot_record_and_reply(env):
     idle = await memory_store.idle_sessions(now + timedelta(hours=1))
     assert all(s[2] != saved.session_id for s in idle)
     later = now + timedelta(hours=3)
-    session = await stores.get_or_create_session(user_id, CHARACTER, "cli", later)
+    session = await stores.get_or_create_session(user_id, PERSONA, "cli", later)
     assert session.session_id == saved.session_id and not session.is_new
 
     # ユーザーの返事は、同じセッションの続き。返事のない数は 0 に戻る
     result = await engine.handle_turn(
-        user_id, TurnInput(channel="cli", character_id=CHARACTER, text="うまくいったよ"), now=later
+        user_id, TurnInput(channel="cli", persona_id=PERSONA, text="うまくいったよ"), now=later
     )
     assert (result.session_id, result.turn_no) == (saved.session_id, 2)
-    assert (await stores.proactive_snapshot(user_id, CHARACTER, later)).unanswered == 0
+    assert (await stores.proactive_snapshot(user_id, PERSONA, later)).unanswered == 0
 
 
 async def test_candidates_list_only_allowed_users_without_an_active_session(env):
     stores, memory_store, engine, user_id = env
     now = datetime.now(UTC)
-    await engine.handle_turn(user_id, TurnInput(channel="cli", character_id=CHARACTER, text="こんにちは"), now=now)
-    await stores.close_session(user_id, CHARACTER, "user_exit", now)
+    await engine.handle_turn(user_id, TurnInput(channel="cli", persona_id=PERSONA, text="こんにちは"), now=now)
+    await stores.close_session(user_id, PERSONA, "user_exit", now)
     before = now + timedelta(minutes=1)
-    assert (user_id, CHARACTER) not in {(u, c) for u, c, _ in await memory_store.proactive_candidates(before)}
+    assert (user_id, PERSONA) not in {(u, c) for u, c, _ in await memory_store.proactive_candidates(before)}
     await stores.update_user_settings(user_id, {"proactive_enabled": True})
     found = {(u, c): tz for u, c, tz in await memory_store.proactive_candidates(before)}
-    assert found.get((user_id, CHARACTER)) == "Asia/Tokyo"
+    assert found.get((user_id, PERSONA)) == "Asia/Tokyo"
     # 最後の会話が新しければ、まだ候補にしない
-    assert (user_id, CHARACTER) not in {(u, c) for u, c, _ in await memory_store.proactive_candidates(now - timedelta(minutes=1))}
+    assert (user_id, PERSONA) not in {(u, c) for u, c, _ in await memory_store.proactive_candidates(now - timedelta(minutes=1))}

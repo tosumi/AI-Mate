@@ -1,4 +1,4 @@
-"""状態管理のテスト(関係値、同期、キャラクタ感情。本体仕様書 §6.2、§7.1、§14)。"""
+"""状態管理のテスト(関係値、同期、ペルソナ感情。本体仕様書 §6.2、§7.1、§14)。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -63,15 +63,15 @@ def test_sync_weight_is_zero_for_non_positive_and_monotonic():
 # --- 関係値の更新(§6.2) ---
 
 
-def test_affection_to_character_raises_slowly():
+def test_affection_to_persona_raises_slowly():
     change = rel.update(0.0, _estimate(valence=0.8, joy=0.9, trust=0.9), SETTINGS)
     assert 0 < change.delta <= 0.5
-    assert change.reasons[0][0] == "affection_to_character"
+    assert change.reasons[0][0] == "affection_to_persona"
 
 
-def test_anger_at_character_lowers():
+def test_anger_at_persona_lowers():
     change = rel.update(5.0, _estimate(valence=-0.8, anger=0.9), SETTINGS)
-    assert -0.5 <= change.delta < 0 and change.reasons[0][0] == "anger_at_character"
+    assert -0.5 <= change.delta < 0 and change.reasons[0][0] == "anger_at_persona"
 
 
 @pytest.mark.parametrize("target", ["other", "situation", "self"])
@@ -117,7 +117,7 @@ def test_session_mood_moves_gradually():
     assert 0 < second.categories["joy"] <= 0.3
 
 
-# --- キャラクタ感情(§7.1) ---
+# --- ペルソナ感情(§7.1) ---
 
 TEMPERAMENT = Temperament.from_json({"baseline_vad": {"v": 0.2, "a": 0.0, "d": 0.0}, "reactivity": 0.5, "recovery_rate": 0.0})
 
@@ -141,7 +141,7 @@ def test_low_confidence_weakens_sync():
 
 
 def test_no_emotion_mapping_only_same_coordinates():
-    # ユーザーの怒りを、キャラクタの別の感情(恐怖など)に変換しない
+    # ユーザーの怒りを、ペルソナの別の感情(恐怖など)に変換しない
     user = EmotionVector.from_estimate(_estimate(anger=1.0))
     state = update_companion(EmotionVector(), TEMPERAMENT, user, 0.5, []).state
     assert state.categories["anger"] > 0
@@ -193,10 +193,10 @@ def test_length_for(t, name):
 # --- エンジンでの状態更新 ---
 
 
-def _persona(character_id: str = "sample_kuchibeta") -> Persona:
-    row = pio.to_character_row(lint(pio.load_raw(pio.persona_path(character_id))).definition)
+def _persona(persona_id: str = "sample_kuchibeta") -> Persona:
+    row = pio.to_persona_row(lint(pio.load_raw(pio.persona_path(persona_id))).definition)
     return Persona(
-        character_id=row["character_id"],
+        persona_id=row["persona_id"],
         name=row["name"],
         persona_prompt=row["persona_prompt"],
         speech_style=row["speech_style"],
@@ -211,17 +211,17 @@ def _persona(character_id: str = "sample_kuchibeta") -> Persona:
 @pytest.fixture
 def env():
     stores = InMemoryStores()
-    stores.add_character(_persona("sample_kuchibeta"))
-    stores.add_character(_persona("sample_hitonatsukoi"))
+    stores.add_persona(_persona("sample_kuchibeta"))
+    stores.add_persona(_persona("sample_hitonatsukoi"))
     llm = MockLLMClient()
     return Engine(llm, stores, SETTINGS), stores, llm
 
 
-def _turn(text: str, character_id: str = "sample_kuchibeta") -> TurnInput:
-    return TurnInput(channel="cli", character_id=character_id, text=text)
+def _turn(text: str, persona_id: str = "sample_kuchibeta") -> TurnInput:
+    return TurnInput(channel="cli", persona_id=persona_id, text=text)
 
 
-async def test_relationship_starts_from_character_initial_value(env):
+async def test_relationship_starts_from_persona_initial_value(env):
     engine, stores, _ = env
     await engine.handle_turn(USER_A, _turn("こんにちは"), NOW)
     await engine.handle_turn(USER_A, _turn("こんにちは", "sample_hitonatsukoi"), NOW)
@@ -229,12 +229,12 @@ async def test_relationship_starts_from_character_initial_value(env):
     assert stores.relationships[(USER_A, "sample_hitonatsukoi")] == 6.0  # 人懐こいは +6 から
 
 
-async def test_gratitude_to_character_raises_relationship_and_is_recorded(env):
+async def test_gratitude_to_persona_raises_relationship_and_is_recorded(env):
     engine, stores, _ = env
     result = await engine.handle_turn(USER_A, _turn("あなたと話せて嬉しい。ありがとう"), NOW)
     assert result.state["relationship"]["delta"] > 0
     event = stores.relationship_events[(USER_A, "sample_kuchibeta")][0]
-    assert event["reason_code"] == "affection_to_character" and event["turn_no"] == 1
+    assert event["reason_code"] == "affection_to_persona" and event["turn_no"] == 1
     turn = stores.turns[(USER_A, "sample_kuchibeta")][0]
     assert turn.relationship_value == 0.0 and turn.talkativeness_eff == 0.3
 
@@ -246,14 +246,14 @@ async def test_session_cap_holds_over_many_turns(env):
     assert stores.relationships[(USER_A, "sample_kuchibeta")] == pytest.approx(-2.0)
 
 
-async def test_state_is_separated_by_user_and_character(env):
+async def test_state_is_separated_by_user_and_persona(env):
     engine, stores, _ = env
     await engine.handle_turn(USER_A, _turn("あなたと話せて嬉しい。ありがとう"), NOW)
     await engine.handle_turn(USER_B, _turn("こんにちは"), NOW)
     await engine.handle_turn(USER_A, _turn("こんにちは", "sample_hitonatsukoi"), NOW)
     assert stores.relationships[(USER_A, "sample_kuchibeta")] > 0
     assert stores.relationships[(USER_B, "sample_kuchibeta")] == 0.0
-    # 別のキャラクタの user_state・companion_state には影響しない(§4.2)
+    # 別のペルソナの user_state・companion_state には影響しない(§4.2)
     assert stores.user_mood[(USER_A, "sample_hitonatsukoi")][1].categories["joy"] == 0.0
     assert stores.user_mood[(USER_A, "sample_kuchibeta")][1].categories["joy"] > 0
 

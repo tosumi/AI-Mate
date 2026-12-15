@@ -24,7 +24,7 @@ class Permission(StrEnum):
     VIEW_RATINGS = "view_ratings"  # 評価の集計
     VIEW_AUDIT = "view_audit"  # 監査ログの閲覧
     VIEW_SYSTEM = "view_system"  # システムの状況(Azure のメトリックのダッシュボード)
-    # キャラクタの設計・公開(§15.1 の M10)。提出と公開を、別の許可に分ける(設計者と承認者の分離)
+    # ペルソナの設計・公開(§15.1 の M10)。提出と公開を、別の許可に分ける(設計者と承認者の分離)
     VIEW_PERSONAS = "view_personas"  # 版の一覧・差分、提出の一覧・詳細
     SUBMIT_PERSONAS = "submit_personas"  # 定義の提出
     PUBLISH_PERSONAS = "publish_personas"  # 承認・公開、差し戻し、ロールバック、非推奨

@@ -102,7 +102,7 @@ uv run python -m mycompanion.db.migrate
 
 ### 6. 確認する
 
-行レベルセキュリティ(他のユーザー・他のキャラクタのデータが見えないこと)を、実際の DB で検証します。
+行レベルセキュリティ(他のユーザー・他のペルソナのデータが見えないこと)を、実際の DB で検証します。
 
 ```bash
 uv run pytest -m azure tests/live
@@ -110,7 +110,7 @@ uv run pytest -m azure tests/live
 
 ### 7. 開発用のデータを登録する
 
-サンプルのキャラクタ4体、16タイプの定義、診断の質問バンクを登録します。
+サンプルのペルソナ4体、16タイプの定義、診断の質問バンクを登録します。
 
 ```bash
 uv run python -m mycompanion.db.seed_dev

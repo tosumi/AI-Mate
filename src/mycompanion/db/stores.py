@@ -2,7 +2,7 @@
 
 - セッション、関係値、感情状態、`user_safety_state` は PostgreSQL(行レベルセキュリティの下)。
 - 会話の原文(`turns`)と感情の推定(`emotion_events`)は Cosmos DB(TTL つき)。
-- ターンと状態の保存は、(user_id, character_id) のアドバイザリロックで直列化する(§11.5.4)。
+- ターンと状態の保存は、(user_id, persona_id) のアドバイザリロックで直列化する(§11.5.4)。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from mycompanion.config import EngineSettings
 from mycompanion.db.cosmos import CosmosStores
-from mycompanion.db.postgres import Database, Scope, lock_user_character
+from mycompanion.db.postgres import Database, Scope, lock_user_persona
 from mycompanion.engine.persona_request import Adjustment, PressureState
 from mycompanion.engine.stores import (
     CommitBuilder,
@@ -36,8 +36,8 @@ from mycompanion.safety.screening import Finding
 from mycompanion.state.emotion_state import EmotionVector
 from mycompanion.state.events import RuleCounter
 
-_CHARACTER_COLUMNS = (
-    "character_id, name, persona_prompt, speech_style, version, initial_relationship, "
+_PERSONA_COLUMNS = (
+    "persona_id, name, persona_prompt, speech_style, version, initial_relationship, "
     "base_personality_json, traits_json, temperament_json, appraisal_rules_json, adaptation_json, preferences_json, "
     "event_rules_json"
 )
@@ -46,7 +46,7 @@ _CHARACTER_COLUMNS = (
 def _persona(row: tuple[Any, ...]) -> Persona:
     base = row[6] or {}
     return Persona(
-        character_id=row[0],
+        persona_id=row[0],
         name=row[1],
         persona_prompt=row[2],
         speech_style=row[3],
@@ -77,96 +77,96 @@ class PgCosmosStores:
         self._cosmos = cosmos
         self._settings = settings
 
-    async def get_character(self, character_id: str) -> Persona | None:
-        # キャラクタ定義は全ユーザー共通。RLS により、公開済みのものだけが読める
+    async def get_persona(self, persona_id: str) -> Persona | None:
+        # ペルソナ定義は全ユーザー共通。RLS により、公開済みのものだけが読める
         async with self._db.pool.connection() as conn:
             cursor = await conn.execute(
-                f"SELECT {_CHARACTER_COLUMNS} FROM characters "
-                "WHERE character_id = %s AND status = 'published' ORDER BY version DESC LIMIT 1",
-                (character_id,),
+                f"SELECT {_PERSONA_COLUMNS} FROM personas "
+                "WHERE persona_id = %s AND status = 'published' ORDER BY version DESC LIMIT 1",
+                (persona_id,),
             )
             row = await cursor.fetchone()
         return _persona(row) if row else None
 
-    async def list_characters(self) -> list[Persona]:
-        """公開済みのキャラクタの一覧(各キャラクタの最新の版)。"""
+    async def list_personas(self) -> list[Persona]:
+        """公開済みのペルソナの一覧(各ペルソナの最新の版)。"""
         async with self._db.pool.connection() as conn:
             cursor = await conn.execute(
-                f"SELECT DISTINCT ON (character_id) {_CHARACTER_COLUMNS} "
-                "FROM characters WHERE status = 'published' ORDER BY character_id, version DESC"
+                f"SELECT DISTINCT ON (persona_id) {_PERSONA_COLUMNS} "
+                "FROM personas WHERE status = 'published' ORDER BY persona_id, version DESC"
             )
             rows = await cursor.fetchall()
         return [_persona(row) for row in rows]
 
     async def get_or_create_session(
-        self, user_id: uuid.UUID, character_id: str, channel: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, channel: str, now: datetime
     ) -> SessionInfo:
-        scope = Scope(user_id, character_id)
+        scope = Scope(user_id, persona_id)
         idle_limit = now - timedelta(minutes=self._settings.session_idle_timeout_minutes)
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
+            await lock_user_persona(conn, scope)
             # 無入力が続いたセッションは、ここでも終了する(スケジューラも行う。§11.5.4)。
             # 終了させたセッションは、呼び出し側が、短期記憶への書き込みを行う
             expired = await (
                 await conn.execute(
                     "UPDATE sessions SET status = 'closed', ended_at = last_activity_at, "
                     "closed_reason = 'idle_timeout' "
-                    "WHERE user_id = %s AND character_id = %s AND status = 'active' AND last_activity_at < %s "
+                    "WHERE user_id = %s AND persona_id = %s AND status = 'active' AND last_activity_at < %s "
                     # 返事を待っている自発発話のセッションは、期限まで閉じない(§15.1 の M8)
                     "AND (awaiting_reply_until IS NULL OR awaiting_reply_until < %s) "
                     "RETURNING session_id",
-                    (user_id, character_id, idle_limit, now),
+                    (user_id, persona_id, idle_limit, now),
                 )
             ).fetchone()
             cursor = await conn.execute(
                 "SELECT session_id FROM sessions "
-                "WHERE user_id = %s AND character_id = %s AND status = 'active' "
+                "WHERE user_id = %s AND persona_id = %s AND status = 'active' "
                 "ORDER BY started_at DESC LIMIT 1",
-                (user_id, character_id),
+                (user_id, persona_id),
             )
             row = await cursor.fetchone()
             if row is not None:
                 return SessionInfo(row[0])
             cursor = await conn.execute(
-                "INSERT INTO sessions (user_id, character_id, channel, started_at, last_activity_at) "
+                "INSERT INTO sessions (user_id, persona_id, channel, started_at, last_activity_at) "
                 "VALUES (%s, %s, %s, %s, %s) RETURNING session_id",
-                (user_id, character_id, channel, now, now),
+                (user_id, persona_id, channel, now, now),
             )
             created = await cursor.fetchone()
             assert created is not None
             return SessionInfo(created[0], is_new=True, expired_session_id=expired[0] if expired else None)
 
     async def close_session(
-        self, user_id: uuid.UUID, character_id: str, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, reason: str, now: datetime
     ) -> bool:
-        scope = Scope(user_id, character_id)
+        scope = Scope(user_id, persona_id)
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
+            await lock_user_persona(conn, scope)
             cursor = await conn.execute(
                 "UPDATE sessions SET status = 'closed', ended_at = %s, closed_reason = %s "
-                "WHERE user_id = %s AND character_id = %s AND status = 'active'",
-                (now, reason, user_id, character_id),
+                "WHERE user_id = %s AND persona_id = %s AND status = 'active'",
+                (now, reason, user_id, persona_id),
             )
             return cursor.rowcount > 0
 
-    async def current_session_id(self, user_id: uuid.UUID, character_id: str) -> uuid.UUID | None:
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+    async def current_session_id(self, user_id: uuid.UUID, persona_id: str) -> uuid.UUID | None:
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
             row = await (
                 await conn.execute(
-                    "SELECT session_id FROM sessions WHERE user_id = %s AND character_id = %s AND status = 'active' "
+                    "SELECT session_id FROM sessions WHERE user_id = %s AND persona_id = %s AND status = 'active' "
                     "ORDER BY started_at DESC LIMIT 1",
-                    (user_id, character_id),
+                    (user_id, persona_id),
                 )
             ).fetchone()
         return row[0] if row else None
 
     async def close_session_by_id(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, reason: str, now: datetime
     ) -> bool:
         """指定のセッションを終了する(スケジューラが、無入力のセッションに使う)。"""
-        scope = Scope(user_id, character_id)
+        scope = Scope(user_id, persona_id)
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
+            await lock_user_persona(conn, scope)
             cursor = await conn.execute(
                 "UPDATE sessions SET status = 'closed', ended_at = %s, closed_reason = %s "
                 "WHERE session_id = %s AND status = 'active'",
@@ -175,13 +175,13 @@ class PgCosmosStores:
             return cursor.rowcount > 0
 
     async def session_turns(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID
     ) -> list[dict[str, Any]]:
         items = [
             item
             async for item in self._cosmos.turns.query(
                 user_id,
-                character_id,
+                persona_id,
                 where="c.sessionId = @sessionId",
                 parameters={"sessionId": str(session_id)},
                 order_by="c.turnNo ASC",
@@ -195,7 +195,7 @@ class PgCosmosStores:
                 "response_mode": item.get("response_mode", "full"),
                 "turn_no": item.get("turnNo", 0),
                 "safety_flags": item.get("safety_flags") or [],
-                "character_version": item.get("character_version"),
+                "persona_version": item.get("persona_version"),
                 "compose_mode": item.get("compose_mode", "two_stage"),  # この項目より前の記録は、2段階
                 "reply_model": item.get("reply_model", ""),
                 "reply_prompt_version": item.get("reply_prompt_version", ""),
@@ -204,10 +204,10 @@ class PgCosmosStores:
             for item in items
         ]
 
-    async def latest_turns(self, user_id: uuid.UUID, character_id: str, limit: int) -> list[dict[str, Any]]:
+    async def latest_turns(self, user_id: uuid.UUID, persona_id: str, limit: int) -> list[dict[str, Any]]:
         items = [
             item
-            async for item in self._cosmos.turns.query(user_id, character_id, order_by="c.ts DESC", limit=limit)
+            async for item in self._cosmos.turns.query(user_id, persona_id, order_by="c.ts DESC", limit=limit)
         ]
         turns = [
             {
@@ -223,27 +223,27 @@ class PgCosmosStores:
         # 古い順に並べ直す(同じ時刻なら、ターン番号の順)
         return sorted(turns, key=lambda t: (t["ts"] or datetime.min.replace(tzinfo=UTC), t["turn_no"]))
 
-    async def delete_turns(self, user_id: uuid.UUID, character_id: str, turn_ids: list[str]) -> int:
+    async def delete_turns(self, user_id: uuid.UUID, persona_id: str, turn_ids: list[str]) -> int:
         count = 0
         for turn_id in turn_ids:
             found = [
-                item async for item in self._cosmos.turns.query(user_id, character_id, "c.id = @id", {"id": turn_id})
+                item async for item in self._cosmos.turns.query(user_id, persona_id, "c.id = @id", {"id": turn_id})
             ]
             for item in found:
                 # 紐づく感情の推定(同じセッションの、同じターン番号)も削除する
                 async for event in self._cosmos.emotion_events.query(
                     user_id,
-                    character_id,
+                    persona_id,
                     "c.sessionId = @sessionId AND c.turnNo = @turnNo",
                     {"sessionId": item.get("sessionId"), "turnNo": item.get("turnNo")},
                 ):
-                    await self._cosmos.emotion_events.delete(user_id, character_id, event["id"])
-                if await self._cosmos.turns.delete(user_id, character_id, turn_id):
+                    await self._cosmos.emotion_events.delete(user_id, persona_id, event["id"])
+                if await self._cosmos.turns.delete(user_id, persona_id, turn_id):
                     count += 1
         return count
 
     async def emotion_history(
-        self, user_id: uuid.UUID, character_id: str, since: datetime | None = None
+        self, user_id: uuid.UUID, persona_id: str, since: datetime | None = None
     ) -> list[dict[str, Any]]:
         where, parameters = "", {}
         if since is not None:
@@ -251,25 +251,25 @@ class PgCosmosStores:
         return [
             {key: item.get(key) for key in ("id", "ts", "categories_json", "vad_json", "confidence")}
             async for item in self._cosmos.emotion_events.query(
-                user_id, character_id, where=where, parameters=parameters, order_by="c.ts DESC", limit=2000
+                user_id, persona_id, where=where, parameters=parameters, order_by="c.ts DESC", limit=2000
             )
         ]
 
-    async def delete_emotion_events(self, user_id: uuid.UUID, character_id: str, event_ids: list[str]) -> int:
+    async def delete_emotion_events(self, user_id: uuid.UUID, persona_id: str, event_ids: list[str]) -> int:
         count = 0
         for event_id in event_ids:
-            if await self._cosmos.emotion_events.delete(user_id, character_id, event_id):
+            if await self._cosmos.emotion_events.delete(user_id, persona_id, event_id):
                 count += 1
         return count
 
     async def recent_turns(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, limit: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, limit: int
     ) -> list[HistoryTurn]:
         items = [
             item
             async for item in self._cosmos.turns.query(
                 user_id,
-                character_id,
+                persona_id,
                 where="c.sessionId = @sessionId",
                 parameters={"sessionId": str(session_id)},
                 order_by="c.turnNo DESC",
@@ -285,30 +285,30 @@ class PgCosmosStores:
         return history
 
     async def load_turn_state(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, initial_relationship: float
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, initial_relationship: float
     ) -> TurnState:
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
-            return await self._load_state(conn, user_id, character_id, session_id, initial_relationship)
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
+            return await self._load_state(conn, user_id, persona_id, session_id, initial_relationship)
 
     async def _load_state(
         self,
         conn: psycopg.AsyncConnection,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID,
         initial_relationship: float,
     ) -> TurnState:
         """状態を読む。呼び出し側のトランザクション(スコープ設定済み)の中で実行する。"""
-        key = (user_id, character_id)
+        key = (user_id, persona_id)
         row = await (
-            await conn.execute("SELECT value FROM relationships WHERE user_id = %s AND character_id = %s", key)
+            await conn.execute("SELECT value FROM relationships WHERE user_id = %s AND persona_id = %s", key)
         ).fetchone()
         state = TurnState(relationship=float(row[0]) if row else initial_relationship)
 
         row = await (
             await conn.execute(
                 "SELECT coalesce(sum(delta), 0) FROM relationship_events "
-                "WHERE user_id = %s AND character_id = %s AND session_id = %s",
+                "WHERE user_id = %s AND persona_id = %s AND session_id = %s",
                 (*key, session_id),
             )
         ).fetchone()
@@ -317,7 +317,7 @@ class PgCosmosStores:
         row = await (
             await conn.execute(
                 "SELECT max(last_activity_at) FROM sessions "
-                "WHERE user_id = %s AND character_id = %s AND session_id <> %s",
+                "WHERE user_id = %s AND persona_id = %s AND session_id <> %s",
                 (*key, session_id),
             )
         ).fetchone()
@@ -333,7 +333,7 @@ class PgCosmosStores:
         row = await (
             await conn.execute(
                 "SELECT vad_json, categories_json FROM user_state "
-                "WHERE user_id = %s AND character_id = %s AND layer = 'session_mood' AND session_id = %s",
+                "WHERE user_id = %s AND persona_id = %s AND layer = 'session_mood' AND session_id = %s",
                 (*key, session_id),
             )
         ).fetchone()
@@ -343,7 +343,7 @@ class PgCosmosStores:
         row = await (
             await conn.execute(
                 "SELECT layer, vad_json, categories_json, last_triggers_json FROM companion_state "
-                "WHERE user_id = %s AND character_id = %s AND layer IN ('instant', 'session_mood') AND session_id = %s",
+                "WHERE user_id = %s AND persona_id = %s AND layer IN ('instant', 'session_mood') AND session_id = %s",
                 (*key, session_id),
             )
         ).fetchall()
@@ -367,7 +367,7 @@ class PgCosmosStores:
         rows = await (
             await conn.execute(
                 "SELECT rule_id, session_id, fired_count_session, saturation_n, last_fired_turn, last_fired_at, "
-                "fired_day, fired_count_day FROM companion_rule_counters WHERE user_id = %s AND character_id = %s",
+                "fired_day, fired_count_day FROM companion_rule_counters WHERE user_id = %s AND persona_id = %s",
                 key,
             )
         ).fetchall()
@@ -384,7 +384,7 @@ class PgCosmosStores:
         row = await (
             await conn.execute(
                 "SELECT window_started_at, count, stage, notice_issued_at, count_since_notice, cooldown_until "
-                "FROM persona_pressure WHERE user_id = %s AND character_id = %s",
+                "FROM persona_pressure WHERE user_id = %s AND persona_id = %s",
                 key,
             )
         ).fetchone()
@@ -394,7 +394,7 @@ class PgCosmosStores:
         # ユーザーが望む接し方(§8.8.2)。記憶の検索(M4)とは別に、常に読む
         rows = await (
             await conn.execute(
-                "SELECT summary, topics_json FROM memory WHERE user_id = %s AND character_id = %s "
+                "SELECT summary, topics_json FROM memory WHERE user_id = %s AND persona_id = %s "
                 "AND kind = 'interaction_preference' AND deleted_at IS NULL AND NOT quarantined "
                 "ORDER BY created_at",
                 key,
@@ -410,17 +410,17 @@ class PgCosmosStores:
     async def commit_turn(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID,
         initial_relationship: float,
         build: CommitBuilder,
     ) -> TurnCommit:
-        scope = Scope(user_id, character_id)
-        key = (user_id, character_id)
+        scope = Scope(user_id, persona_id)
+        key = (user_id, persona_id)
         async with self._db.scoped_transaction(scope) as conn:
-            # 同じユーザー × キャラクタのターンを直列化する。最新の状態は、ロックの中で読み直す
-            await lock_user_character(conn, scope)
-            state = await self._load_state(conn, user_id, character_id, session_id, initial_relationship)
+            # 同じユーザー × ペルソナのターンを直列化する。最新の状態は、ロックの中で読み直す
+            await lock_user_persona(conn, scope)
+            state = await self._load_state(conn, user_id, persona_id, session_id, initial_relationship)
             commit = build(state)
             turn, emotion, update = commit.turn, commit.emotion, commit.state
 
@@ -428,7 +428,7 @@ class PgCosmosStores:
                 item
                 async for item in self._cosmos.turns.query(
                     user_id,
-                    character_id,
+                    persona_id,
                     where="c.sessionId = @sessionId",
                     parameters={"sessionId": str(session_id)},
                     order_by="c.turnNo DESC",
@@ -441,14 +441,14 @@ class PgCosmosStores:
             # 関係値と、その変化の記録
             change = update.relationship
             await conn.execute(
-                "INSERT INTO relationships (user_id, character_id, value, updated_at) VALUES (%s, %s, %s, %s) "
-                "ON CONFLICT (user_id, character_id) DO UPDATE SET value = EXCLUDED.value, "
+                "INSERT INTO relationships (user_id, persona_id, value, updated_at) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (user_id, persona_id) DO UPDATE SET value = EXCLUDED.value, "
                 "updated_at = EXCLUDED.updated_at",
                 (*key, change.value_after, turn.ts),
             )
             if change.delta:
                 await conn.execute(
-                    "INSERT INTO relationship_events (user_id, character_id, session_id, turn_no, ts, delta, "
+                    "INSERT INTO relationship_events (user_id, persona_id, session_id, turn_no, ts, delta, "
                     "value_after, reason_code, source_event_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         *key,
@@ -462,26 +462,26 @@ class PgCosmosStores:
                     ),
                 )
 
-            # ユーザーの感情状態(キャラクタごとに分離。§4.2)
+            # ユーザーの感情状態(ペルソナごとに分離。§4.2)
             for layer, vector, layer_session in (
                 ("instant", update.user_instant, None),
                 ("session_mood", update.user_mood, session_id),
             ):
                 await conn.execute(
-                    "INSERT INTO user_state (user_id, character_id, layer, session_id, vad_json, "
+                    "INSERT INTO user_state (user_id, persona_id, layer, session_id, vad_json, "
                     "categories_json, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (user_id, character_id, layer) DO UPDATE SET session_id = EXCLUDED.session_id, "
+                    "ON CONFLICT (user_id, persona_id, layer) DO UPDATE SET session_id = EXCLUDED.session_id, "
                     "vad_json = EXCLUDED.vad_json, categories_json = EXCLUDED.categories_json, "
                     "updated_at = EXCLUDED.updated_at",
                     (*key, layer, layer_session, Jsonb(vector.vad), Jsonb(vector.categories), turn.ts),
                 )
 
-            # キャラクタの感情状態: instant(内部状態 c)と、session_mood(c の移動平均)
+            # ペルソナの感情状態: instant(内部状態 c)と、session_mood(c の移動平均)
             for layer, vector in (("instant", update.companion), ("session_mood", update.companion_mood or update.companion)):
                 await conn.execute(
-                    "INSERT INTO companion_state (user_id, character_id, layer, session_id, vad_json, "
+                    "INSERT INTO companion_state (user_id, persona_id, layer, session_id, vad_json, "
                     "categories_json, last_triggers_json, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (user_id, character_id, layer) DO UPDATE SET session_id = EXCLUDED.session_id, "
+                    "ON CONFLICT (user_id, persona_id, layer) DO UPDATE SET session_id = EXCLUDED.session_id, "
                     "vad_json = EXCLUDED.vad_json, categories_json = EXCLUDED.categories_json, "
                     "last_triggers_json = EXCLUDED.last_triggers_json, updated_at = EXCLUDED.updated_at",
                     (
@@ -497,10 +497,10 @@ class PgCosmosStores:
             # イベントルールのカウンタ(逓減と、回数の上限のためだけに使う)
             for rule_id, counter in update.rule_counters.items():
                 await conn.execute(
-                    "INSERT INTO companion_rule_counters (user_id, character_id, rule_id, session_id, "
+                    "INSERT INTO companion_rule_counters (user_id, persona_id, rule_id, session_id, "
                     "fired_count_session, saturation_n, last_fired_turn, last_fired_at, fired_day, fired_count_day) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (user_id, character_id, rule_id) DO UPDATE SET session_id = EXCLUDED.session_id, "
+                    "ON CONFLICT (user_id, persona_id, rule_id) DO UPDATE SET session_id = EXCLUDED.session_id, "
                     "fired_count_session = EXCLUDED.fired_count_session, saturation_n = EXCLUDED.saturation_n, "
                     "last_fired_turn = EXCLUDED.last_fired_turn, last_fired_at = EXCLUDED.last_fired_at, "
                     "fired_day = EXCLUDED.fired_day, fired_count_day = EXCLUDED.fired_count_day",
@@ -517,46 +517,46 @@ class PgCosmosStores:
             # ユーザーが話した: 返事のない自発発話は、なくなる(§15.1 の M8)
             await conn.execute(
                 "UPDATE proactive_state SET unanswered = 0, updated_at = %s "
-                "WHERE user_id = %s AND character_id = %s AND unanswered > 0",
+                "WHERE user_id = %s AND persona_id = %s AND unanswered > 0",
                 (turn.ts, *key),
             )
             if update.pressure is not None:
-                await _save_pressure(conn, user_id, character_id, update.pressure, turn.ts)
+                await _save_pressure(conn, user_id, persona_id, update.pressure, turn.ts)
 
             # Cosmos DB への書き込みは最後に行う(失敗したら、PostgreSQL の更新も取り消される)
-            await self._cosmos.turns.put(user_id, character_id, _turn_item(turn))
-            await self._cosmos.emotion_events.put(user_id, character_id, _emotion_item(emotion))
+            await self._cosmos.turns.put(user_id, persona_id, _turn_item(turn))
+            await self._cosmos.emotion_events.put(user_id, persona_id, _emotion_item(emotion))
         return commit
 
     async def set_relationship(
-        self, user_id: uuid.UUID, character_id: str, value: float, reason: str, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, value: float, reason: str, now: datetime
     ) -> float:
-        scope = Scope(user_id, character_id)
+        scope = Scope(user_id, persona_id)
         value = max(-20.0, min(20.0, value))
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
+            await lock_user_persona(conn, scope)
             row = await (
                 await conn.execute(
-                    "SELECT value FROM relationships WHERE user_id = %s AND character_id = %s",
-                    (user_id, character_id),
+                    "SELECT value FROM relationships WHERE user_id = %s AND persona_id = %s",
+                    (user_id, persona_id),
                 )
             ).fetchone()
             before = float(row[0]) if row else 0.0
             await conn.execute(
-                "INSERT INTO relationships (user_id, character_id, value, updated_at) VALUES (%s, %s, %s, %s) "
-                "ON CONFLICT (user_id, character_id) DO UPDATE SET value = EXCLUDED.value, "
+                "INSERT INTO relationships (user_id, persona_id, value, updated_at) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (user_id, persona_id) DO UPDATE SET value = EXCLUDED.value, "
                 "updated_at = EXCLUDED.updated_at",
-                (user_id, character_id, value, now),
+                (user_id, persona_id, value, now),
             )
             await conn.execute(
-                "INSERT INTO relationship_events (user_id, character_id, ts, delta, value_after, reason_code) "
+                "INSERT INTO relationship_events (user_id, persona_id, ts, delta, value_after, reason_code) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
-                (user_id, character_id, now, value - before, value, reason),
+                (user_id, persona_id, now, value - before, value, reason),
             )
         return value
 
     async def mark_crisis(self, user_id: uuid.UUID, now: datetime, exempt_until: datetime) -> None:
-        # キャラクタをまたぐ唯一の状態。時刻と期限だけを書く(§4.2、§13.4.6)
+        # ペルソナをまたぐ唯一の状態。時刻と期限だけを書く(§4.2、§13.4.6)
         async with self._db.scoped_transaction(Scope(user_id)) as conn:
             await conn.execute(
                 "INSERT INTO user_safety_state (user_id, last_crisis_signal_at, exempt_until, updated_at) "
@@ -572,21 +572,21 @@ class PgCosmosStores:
     # 無入力時の自発的な発話(§15.1 の M8)
     # ------------------------------------------------------------------
 
-    async def proactive_snapshot(self, user_id: uuid.UUID, character_id: str, now: datetime) -> ProactiveSnapshot:
-        key = (user_id, character_id)
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+    async def proactive_snapshot(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> ProactiveSnapshot:
+        key = (user_id, persona_id)
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
 
             async def one(sql: str, params: tuple[Any, ...]) -> tuple[Any, ...] | None:
                 return await (await conn.execute(sql, params)).fetchone()
 
-            relationship = await one("SELECT value FROM relationships WHERE user_id = %s AND character_id = %s", key)
+            relationship = await one("SELECT value FROM relationships WHERE user_id = %s AND persona_id = %s", key)
             sessions = await one(
                 "SELECT max(last_activity_at), bool_or(status = 'active') FROM sessions "
-                "WHERE user_id = %s AND character_id = %s",
+                "WHERE user_id = %s AND persona_id = %s",
                 key,
             )
             state = await one(
-                "SELECT unanswered, local_day, sent_today FROM proactive_state WHERE user_id = %s AND character_id = %s",
+                "SELECT unanswered, local_day, sent_today FROM proactive_state WHERE user_id = %s AND persona_id = %s",
                 key,
             )
             settings = await one("SELECT timezone FROM user_settings WHERE user_id = %s", (user_id,))
@@ -595,7 +595,7 @@ class PgCosmosStores:
             # 最後のセッションの、ユーザーの気分(session_mood は、最後のセッションの値だけが残っている)
             mood = await one(
                 "SELECT vad_json, categories_json FROM user_state "
-                "WHERE user_id = %s AND character_id = %s AND layer = 'session_mood'",
+                "WHERE user_id = %s AND persona_id = %s AND layer = 'session_mood'",
                 key,
             )
         today = proactive_policy.local_now(now, timezone).date()
@@ -612,15 +612,15 @@ class PgCosmosStores:
         )
 
     async def record_proactive(
-        self, user_id: uuid.UUID, character_id: str, record: TurnRecord, now: datetime, wait_until: datetime
+        self, user_id: uuid.UUID, persona_id: str, record: TurnRecord, now: datetime, wait_until: datetime
     ) -> TurnRecord:
-        scope = Scope(user_id, character_id)
-        key = (user_id, character_id)
+        scope = Scope(user_id, persona_id)
+        key = (user_id, persona_id)
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
+            await lock_user_persona(conn, scope)
             created = await (
                 await conn.execute(
-                    "INSERT INTO sessions (user_id, character_id, channel, started_at, last_activity_at, turn_count, "
+                    "INSERT INTO sessions (user_id, persona_id, channel, started_at, last_activity_at, turn_count, "
                     "awaiting_reply_until) VALUES (%s, %s, 'proactive', %s, %s, 1, %s) RETURNING session_id",
                     (*key, now, now, wait_until),
                 )
@@ -631,11 +631,11 @@ class PgCosmosStores:
                 await conn.execute("SELECT timezone FROM user_settings WHERE user_id = %s", (user_id,))
             ).fetchone()
             today = proactive_policy.local_now(now, settings[0] if settings else "Asia/Tokyo").date()
-            # 返事のない数と、このキャラクタのローカル日の回数(日が変われば 1 から数え直す)
+            # 返事のない数と、このペルソナのローカル日の回数(日が変われば 1 から数え直す)
             await conn.execute(
-                "INSERT INTO proactive_state (user_id, character_id, unanswered, last_sent_at, last_session_id, "
+                "INSERT INTO proactive_state (user_id, persona_id, unanswered, last_sent_at, last_session_id, "
                 "last_turn_no, seen_at, local_day, sent_today, updated_at) VALUES (%s, %s, 1, %s, %s, 1, NULL, %s, 1, %s) "
-                "ON CONFLICT (user_id, character_id) DO UPDATE SET unanswered = proactive_state.unanswered + 1, "
+                "ON CONFLICT (user_id, persona_id) DO UPDATE SET unanswered = proactive_state.unanswered + 1, "
                 "last_sent_at = EXCLUDED.last_sent_at, last_session_id = EXCLUDED.last_session_id, "
                 "last_turn_no = 1, seen_at = NULL, "
                 "sent_today = CASE WHEN proactive_state.local_day = EXCLUDED.local_day "
@@ -644,16 +644,16 @@ class PgCosmosStores:
                 (*key, now, record.session_id, today, now),
             )
             # Cosmos DB への書き込みは最後に行う(失敗したら、PostgreSQL の更新も取り消される)
-            await self._cosmos.turns.put(user_id, character_id, _turn_item(record))
+            await self._cosmos.turns.put(user_id, persona_id, _turn_item(record))
         return record
 
-    async def unseen_proactive(self, user_id: uuid.UUID, character_id: str) -> dict[str, Any] | None:
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+    async def unseen_proactive(self, user_id: uuid.UUID, persona_id: str) -> dict[str, Any] | None:
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
             row = await (
                 await conn.execute(
                     "SELECT last_session_id, last_turn_no FROM proactive_state "
-                    "WHERE user_id = %s AND character_id = %s AND seen_at IS NULL AND last_session_id IS NOT NULL",
-                    (user_id, character_id),
+                    "WHERE user_id = %s AND persona_id = %s AND seen_at IS NULL AND last_session_id IS NOT NULL",
+                    (user_id, persona_id),
                 )
             ).fetchone()
         if row is None:
@@ -661,7 +661,7 @@ class PgCosmosStores:
         items = [
             item
             async for item in self._cosmos.turns.query(
-                user_id, character_id, where="c.sessionId = @sessionId AND c.turnNo = @turnNo",
+                user_id, persona_id, where="c.sessionId = @sessionId AND c.turnNo = @turnNo",
                 parameters={"sessionId": str(row[0]), "turnNo": int(row[1] or 1)}, limit=1,
             )
         ]  # fmt: skip
@@ -673,18 +673,18 @@ class PgCosmosStores:
         }  # fmt: skip
 
     async def mark_proactive_seen(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, now: datetime
     ) -> bool:
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
             cursor = await conn.execute(
                 "UPDATE proactive_state SET seen_at = %s, updated_at = %s "
-                "WHERE user_id = %s AND character_id = %s AND last_session_id = %s AND seen_at IS NULL",
-                (now, now, user_id, character_id, session_id),
+                "WHERE user_id = %s AND persona_id = %s AND last_session_id = %s AND seen_at IS NULL",
+                (now, now, user_id, persona_id, session_id),
             )
             return cursor.rowcount > 0
 
     # ------------------------------------------------------------------
-    # ユーザー単位の設定と状態(キャラクタをまたぐ。RLS は user_id で制限する)
+    # ユーザー単位の設定と状態(ペルソナをまたぐ。RLS は user_id で制限する)
     # ------------------------------------------------------------------
 
     async def load_user_context(self, user_id: uuid.UUID) -> UserContext:
@@ -796,7 +796,7 @@ class PgCosmosStores:
     async def record_security_events(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID | None,
         turn_id: str | None,
         findings: list[Finding],
@@ -808,7 +808,7 @@ class PgCosmosStores:
             item["details_json"] = item.pop("details")
             await self._cosmos.security_events.put(
                 user_id,
-                character_id,
+                persona_id,
                 {
                     "sessionId": str(session_id) if session_id else None,
                     "turn_id": turn_id,
@@ -822,33 +822,33 @@ class PgCosmosStores:
     # ------------------------------------------------------------------
 
     async def save_pressure(
-        self, user_id: uuid.UUID, character_id: str, pressure: PressureState, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, pressure: PressureState, now: datetime
     ) -> None:
-        scope = Scope(user_id, character_id)
+        scope = Scope(user_id, persona_id)
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
-            await _save_pressure(conn, user_id, character_id, pressure, now)
+            await lock_user_persona(conn, scope)
+            await _save_pressure(conn, user_id, persona_id, pressure, now)
 
     async def set_interaction_preferences(
-        self, user_id: uuid.UUID, character_id: str, adjustments: list[Adjustment], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, adjustments: list[Adjustment], now: datetime
     ) -> None:
-        scope = Scope(user_id, character_id)
+        scope = Scope(user_id, persona_id)
         async with self._db.scoped_transaction(scope) as conn:
-            await lock_user_character(conn, scope)
+            await lock_user_persona(conn, scope)
             for item in adjustments:
                 # 同じ要素の、前の希望は置き換える
                 await conn.execute(
-                    "UPDATE memory SET deleted_at = %s WHERE user_id = %s AND character_id = %s "
+                    "UPDATE memory SET deleted_at = %s WHERE user_id = %s AND persona_id = %s "
                     "AND kind = 'interaction_preference' AND deleted_at IS NULL "
                     "AND topics_json @> %s",
-                    (now, user_id, character_id, Jsonb([{"element": item.element}])),
+                    (now, user_id, persona_id, Jsonb([{"element": item.element}])),
                 )
                 await conn.execute(
-                    "INSERT INTO memory (user_id, character_id, tier, kind, summary, topics_json, importance, "
+                    "INSERT INTO memory (user_id, persona_id, tier, kind, summary, topics_json, importance, "
                     "source_day, created_at) VALUES (%s, %s, 'short', 'interaction_preference', %s, %s, 0.6, %s, %s)",
                     (
                         user_id,
-                        character_id,
+                        persona_id,
                         item.summary,
                         Jsonb([{"element": item.element, "direction": item.direction}]),
                         now.date(),
@@ -856,28 +856,28 @@ class PgCosmosStores:
                     ),
                 )
 
-    async def clear_interaction_preferences(self, user_id: uuid.UUID, character_id: str, now: datetime) -> None:
-        async with self._db.scoped_transaction(Scope(user_id, character_id)) as conn:
+    async def clear_interaction_preferences(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> None:
+        async with self._db.scoped_transaction(Scope(user_id, persona_id)) as conn:
             await conn.execute(
-                "UPDATE memory SET deleted_at = %s WHERE user_id = %s AND character_id = %s "
+                "UPDATE memory SET deleted_at = %s WHERE user_id = %s AND persona_id = %s "
                 "AND kind = 'interaction_preference' AND deleted_at IS NULL",
-                (now, user_id, character_id),
+                (now, user_id, persona_id),
             )
 
 
 async def _save_pressure(
-    conn: psycopg.AsyncConnection, user_id: uuid.UUID, character_id: str, pressure: PressureState, now: datetime
+    conn: psycopg.AsyncConnection, user_id: uuid.UUID, persona_id: str, pressure: PressureState, now: datetime
 ) -> None:
     await conn.execute(
-        "INSERT INTO persona_pressure (user_id, character_id, window_started_at, count, stage, notice_issued_at, "
+        "INSERT INTO persona_pressure (user_id, persona_id, window_started_at, count, stage, notice_issued_at, "
         "count_since_notice, cooldown_until, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (user_id, character_id) DO UPDATE SET window_started_at = EXCLUDED.window_started_at, "
+        "ON CONFLICT (user_id, persona_id) DO UPDATE SET window_started_at = EXCLUDED.window_started_at, "
         "count = EXCLUDED.count, stage = EXCLUDED.stage, notice_issued_at = EXCLUDED.notice_issued_at, "
         "count_since_notice = EXCLUDED.count_since_notice, cooldown_until = EXCLUDED.cooldown_until, "
         "updated_at = EXCLUDED.updated_at",
         (
             user_id,
-            character_id,
+            persona_id,
             pressure.window_started_at,
             pressure.count,
             max(1, min(4, pressure.stage)),

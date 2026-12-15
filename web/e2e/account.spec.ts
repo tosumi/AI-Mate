@@ -28,10 +28,10 @@ test("記憶とトピックを、話題に出さない・削除できる", async
   await expect(page.getByText("飼い始めた猫")).toHaveCount(0);
 
   expect(recorded.calls).toEqual(expect.arrayContaining([
-    "POST /v1/memory/m2/mute?character_id=sample_oshaberi",
-    "DELETE /v1/memory/m2?character_id=sample_oshaberi",
-    "POST /v1/topics/e-tama/mute?character_id=sample_oshaberi",
-    "DELETE /v1/topics/e-tama?character_id=sample_oshaberi",
+    "POST /v1/memory/m2/mute?persona_id=sample_oshaberi",
+    "DELETE /v1/memory/m2?persona_id=sample_oshaberi",
+    "POST /v1/topics/e-tama/mute?persona_id=sample_oshaberi",
+    "DELETE /v1/topics/e-tama?persona_id=sample_oshaberi",
   ]));
 });
 
@@ -44,9 +44,9 @@ test("設定を変えられる", async ({ page }) => {
   await expect(page.getByText("保存しました。")).toBeVisible();
   await page.getByLabel("黙ったときの表示").selectOption("none");
   await page.getByLabel(/つながりのある話題へ/).uncheck();
-  // キャラクタから話しかけること(既定オフ)
-  await expect(page.getByLabel(/キャラクタから話しかけてよい/)).not.toBeChecked();
-  await page.getByLabel(/キャラクタから話しかけてよい/).check();
+  // ペルソナから話しかけること(既定オフ)
+  await expect(page.getByLabel(/ペルソナから話しかけてよい/)).not.toBeChecked();
+  await page.getByLabel(/ペルソナから話しかけてよい/).check();
   await expect(page.getByText("夜21時から朝9時までは話しかけません")).toBeVisible();
   // 通知を使えないとき(サーバーに鍵がない)は、その旨だけを表示する
   await expect(page.getByText("通知はいまは使えません")).toBeVisible();

@@ -24,12 +24,12 @@ const SCREENS: Screen[] = [
 export type Recorded = {
   consents: string[][]; age: (boolean | null)[]; ratings: unknown[]; reports: unknown[]; turns: string[];
   calls: string[]; settings: unknown[]; revoked: string[]; deleted: number; seen: unknown[];
-  // 画面を開いたあとに、キャラクタが話しかける(サーバーの未表示のメッセージに加える)
+  // 画面を開いたあとに、ペルソナが話しかける(サーバーの未表示のメッセージに加える)
   addProactive: (message: ProactiveFixture) => void;
 };
 
-/** キャラクタから話しかけたメッセージ(まだ表示していないもの)。 */
-export type ProactiveFixture = { character_id: string; name: string; session_id: string; turn_no: number; text: string; ts: string };
+/** ペルソナから話しかけたメッセージ(まだ表示していないもの)。 */
+export type ProactiveFixture = { persona_id: string; name: string; session_id: string; turn_no: number; text: string; ts: string };
 
 export type StreamScript = (text: string) => { status?: number; events: [string, unknown][] };
 
@@ -41,7 +41,7 @@ export async function mockApi(
     consented?: boolean;
     proactive?: ProactiveFixture[];
     push?: boolean;
-    // いまの会話の続き(キャラクタ → ターン)。画面を開き直したときに読み直す
+    // いまの会話の続き(ペルソナ → ターン)。画面を開き直したときに読み直す
     conversation?: Record<string, { session_id: string | null; turns: { session_id?: string; turn_no: number; user_input: string; reply_text: string | null; response_mode: string }[] }>;
   } = {},
 ): Promise<Recorded> {
@@ -107,7 +107,7 @@ export async function mockApi(
     }
     if (path === "/v1/proactive" && method === "GET") return reply(json({ messages: proactive }));
     if (path === "/v1/conversation" && method === "GET") {
-      const id = new URL(request.url()).searchParams.get("character_id") ?? "";
+      const id = new URL(request.url()).searchParams.get("persona_id") ?? "";
       return reply(json(opts.conversation?.[id] ?? { session_id: null, turns: [] }));
     }
     if (path === "/v1/push/config") {
@@ -116,9 +116,9 @@ export async function mockApi(
     }
     const seenAction = path.match(/^\/v1\/proactive\/([^/]+)\/seen$/);
     if (seenAction && method === "POST") {
-      recorded.seen.push({ character_id: decodeURIComponent(seenAction[1]), ...body });
+      recorded.seen.push({ persona_id: decodeURIComponent(seenAction[1]), ...body });
       const before = proactive.length;
-      proactive = proactive.filter((m) => !(m.character_id === decodeURIComponent(seenAction[1]) && m.session_id === body.session_id));
+      proactive = proactive.filter((m) => !(m.persona_id === decodeURIComponent(seenAction[1]) && m.session_id === body.session_id));
       return reply(json({ seen: proactive.length < before }));
     }
     if (path === "/v1/settings" && method === "GET") return reply(json(settings));
@@ -127,7 +127,7 @@ export async function mockApi(
       settings = { ...settings, ...body };
       return reply(json(settings));
     }
-    if (path === "/v1/account/export") return reply(json({ exported_at: "2026-11-20T00:00:00Z", characters: {} }));
+    if (path === "/v1/account/export") return reply(json({ exported_at: "2026-11-20T00:00:00Z", personas: {} }));
     if (path === "/v1/account" && method === "DELETE") {
       recorded.deleted += 1;
       return reply(json({ deleted: true, completed_at: "2026-11-20T00:00:00Z" }));
@@ -142,7 +142,7 @@ export async function mockApi(
       answeredAge = true;
       return reply(json({ is_under_18: body.adult !== true }));
     }
-    if (path === "/v1/characters") return reply(json([{ character_id: "sample_oshaberi", name: "ハル" }, { character_id: "sample_kamoku", name: "シズク" }]));
+    if (path === "/v1/personas") return reply(json([{ persona_id: "sample_oshaberi", name: "ハル" }, { persona_id: "sample_kamoku", name: "シズク" }]));
     if (path === "/v1/ratings") {
       recorded.ratings.push(body);
       return reply(json({ rated: true, id: "r1" }));

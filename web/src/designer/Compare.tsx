@@ -13,7 +13,7 @@ export function Compare({ api, choices, definition, baseline, current }: {
   api: DesignerApi; choices: Choices; definition: Definition; baseline: Definition; current: CheckResult | null;
 }) {
   const [target, setTarget] = useState<Target>("baseline");
-  const [samples, setSamples] = useState<{ character_id: string; name: string }[]>([]);
+  const [samples, setSamples] = useState<{ persona_id: string; name: string }[]>([]);
   const [sampleId, setSampleId] = useState("");
   const [other, setOther] = useState<{ definition: Definition; check: CheckResult; label: string } | null>(null);
   const [typeA, setTypeA] = useState(choices.types[0]?.type_id ?? "");
@@ -50,7 +50,7 @@ export function Compare({ api, choices, definition, baseline, current }: {
       </div>
       {target === "sample" && (
         <Select label="サンプル" value={sampleId}
-          options={[{ value: "", label: "(選んでください)" }, ...samples.map((s) => ({ value: s.character_id, label: s.name }))]}
+          options={[{ value: "", label: "(選んでください)" }, ...samples.map((s) => ({ value: s.persona_id, label: s.name }))]}
           onChange={async (v) => {
             setSampleId(v);
             if (v) {

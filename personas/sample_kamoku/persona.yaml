@@ -1,5 +1,5 @@
 schema_version: 1
-character_id: sample_kamoku
+persona_id: sample_kamoku
 version: 0.1.0
 status: draft
 name: シズク
@@ -44,7 +44,7 @@ adaptation:
   - speech_endings
   - catchphrases
   - core_values
-  - character_name
+  - persona_name
 preferences:
 - topic: 犬
   affinity: 0.7

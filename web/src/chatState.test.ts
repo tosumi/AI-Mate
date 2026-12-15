@@ -31,7 +31,7 @@ describe("会話の画面の状態", () => {
     ]);
     const [user, reply] = state.bubbles;
     expect(user).toMatchObject({ kind: "user", read: true });
-    expect(reply).toMatchObject({ kind: "character", text: "やあ、元気?", status: "final", sessionId: "s1", turnNo: 3 });
+    expect(reply).toMatchObject({ kind: "persona", text: "やあ、元気?", status: "final", sessionId: "s1", turnNo: 3 });
     expect(state.busy).toBe(false);
   });
 
@@ -49,31 +49,31 @@ describe("会話の画面の状態", () => {
 
   it("無言・相づち・通知・失敗を表示する", () => {
     const silent = run([["silence", { type: "silence" }], ["done", { session_id: "s", turn_no: 2 }]]);
-    expect(silent.bubbles[1]).toMatchObject({ kind: "character", variant: "silence", text: "" });
+    expect(silent.bubbles[1]).toMatchObject({ kind: "persona", variant: "silence", text: "" });
     const notice = run([
       ["typing", {}],
       ["message", { text: "話してくれてありがとう" }],
       ["notice", { kind: "crisis_resources", text: "相談窓口があります" }],
     ]);
-    expect(notice.bubbles.map((b) => b.kind)).toEqual(["user", "character", "notice"]);
+    expect(notice.bubbles.map((b) => b.kind)).toEqual(["user", "persona", "notice"]);
     const failed = run([["typing", {}], ["error", { code: "llm_unavailable", message: "いま応答を作れませんでした。" }]]);
     expect(failed.bubbles.map((b) => b.kind)).toEqual(["user", "error"]);
     expect(failed.busy).toBe(false);
   });
 });
 
-describe("キャラクタから話しかけたメッセージ", () => {
+describe("ペルソナから話しかけたメッセージ", () => {
   it("会話の最初に置き、評価・報告のためのセッションとターン番号を付ける。返事は続けて表示する", () => {
     const opened = proactive(initialChat, { text: "そういえば、面接どうだった?", sessionId: "s1", turnNo: 1 });
     expect(opened.bubbles).toEqual([
-      { id: 1, kind: "character", text: "そういえば、面接どうだった?", status: "final", variant: "message", sessionId: "s1", turnNo: 1, proactive: true },
+      { id: 1, kind: "persona", text: "そういえば、面接どうだった?", status: "final", variant: "message", sessionId: "s1", turnNo: 1, proactive: true },
     ]);
     const after = run(
       [["accepted", {}], ["message", { text: "よかったね" }], ["done", { session_id: "s1", turn_no: 2 }]],
       sent(opened, "うまくいったよ"),
     );
-    const characters = after.bubbles.filter((b) => b.kind === "character");
-    expect(characters.map((b) => [b.text, b.turnNo])).toEqual([["そういえば、面接どうだった?", 1], ["よかったね", 2]]);
+    const personas = after.bubbles.filter((b) => b.kind === "persona");
+    expect(personas.map((b) => [b.text, b.turnNo])).toEqual([["そういえば、面接どうだった?", 1], ["よかったね", 2]]);
   });
 });
 
@@ -86,11 +86,11 @@ describe("いまの会話の続きを読み直す", () => {
       { turn_no: 4, user_input: "相談したい", reply_text: null, response_mode: "notice" },
     ]);
     expect(state.bubbles.map((b) => [b.kind, b.text, "turnNo" in b ? b.turnNo : null])).toEqual([
-      ["character", "そういえば、面接どうだった?", 1],
+      ["persona", "そういえば、面接どうだった?", 1],
       ["user", "うまくいったよ", null],
-      ["character", "よかったね", 2],
+      ["persona", "よかったね", 2],
       ["user", "うん", null],
-      ["character", "", 3],
+      ["persona", "", 3],
       ["user", "相談したい", null],
     ]);
     expect(state.busy).toBe(false);
@@ -102,7 +102,7 @@ describe("いまの会話の続きを読み直す", () => {
       { session_id: "old", turn_no: 3, user_input: "昨日の話", reply_text: "覚えてるよ", response_mode: "full" },
       { session_id: "new", turn_no: 1, user_input: "", reply_text: "そういえば", response_mode: "proactive" },
     ]);
-    expect(state.bubbles.filter((b) => b.kind === "character").map((b) => ("sessionId" in b ? [b.sessionId, b.turnNo] : null))).toEqual([
+    expect(state.bubbles.filter((b) => b.kind === "persona").map((b) => ("sessionId" in b ? [b.sessionId, b.turnNo] : null))).toEqual([
       ["old", 3],
       ["new", 1],
     ]);

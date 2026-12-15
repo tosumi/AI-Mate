@@ -123,16 +123,16 @@ def choices() -> dict[str, Any]:
         "event_triggers": [
             {
                 "name": t.name, "kind": t.kind, "label": t.label, "positive_only": t.positive_only,
-                "requires_character_target": t.requires_character_target,
+                "requires_persona_target": t.requires_persona_target,
             }
             for t in EVENT_CATALOG.values()
         ],
     }
 
 
-def new_definition(character_id: str, name: str, type_id: str, profile: str | None) -> dict[str, Any]:
+def new_definition(persona_id: str, name: str, type_id: str, profile: str | None) -> dict[str, Any]:
     try:
-        return pio.new_definition(character_id, name, type_id, profile)
+        return pio.new_definition(persona_id, name, type_id, profile)
     except ValueError as exc:
         raise DesignerError(str(exc)) from None
 
@@ -152,17 +152,17 @@ def sample_ids(root: Path | None = None) -> list[str]:
 
 def samples(root: Path | None = None) -> list[dict[str, str]]:
     out = []
-    for character_id in sample_ids(root):
-        raw = pio.load_raw(pio.persona_path(character_id, _samples_root(root)))
-        out.append({"character_id": character_id, "name": str(raw.get("name", character_id))})
+    for persona_id in sample_ids(root):
+        raw = pio.load_raw(pio.persona_path(persona_id, _samples_root(root)))
+        out.append({"persona_id": persona_id, "name": str(raw.get("name", persona_id))})
     return out
 
 
-def sample(character_id: str, root: Path | None = None) -> dict[str, Any]:
-    if character_id not in sample_ids(root):  # 一覧にある ID だけ(パスを組み立てる前に確かめる)
+def sample(persona_id: str, root: Path | None = None) -> dict[str, Any]:
+    if persona_id not in sample_ids(root):  # 一覧にある ID だけ(パスを組み立てる前に確かめる)
         raise DesignerError("サンプルが見つかりません。")
-    raw = pio.load_raw(pio.persona_path(character_id, _samples_root(root)))
-    return {"character_id": character_id, "read_only": True, "definition": raw, "yaml": dump_yaml(raw)}
+    raw = pio.load_raw(pio.persona_path(persona_id, _samples_root(root)))
+    return {"persona_id": persona_id, "read_only": True, "definition": raw, "yaml": dump_yaml(raw)}
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +182,7 @@ def check(raw: dict[str, Any], settings: EngineSettings | None = None, root: Pat
         "ok": report.ok,
         "findings": _findings(report),
         # サンプルの ID のままでは、公開のときに、サンプルと取り違える。保存の前に ID を変えてもらう
-        "uses_sample_id": str(raw.get("character_id", "")) in sample_ids(root),
+        "uses_sample_id": str(raw.get("persona_id", "")) in sample_ids(root),
         "resolved": None,
     }
     definition = report.definition
@@ -221,7 +221,7 @@ def check(raw: dict[str, Any], settings: EngineSettings | None = None, root: Pat
 
 
 # ---------------------------------------------------------------------------
-# 診断(方式B。想定するキャラクタについて答える。利用者自身の性格は扱わない)
+# 診断(方式B。想定するペルソナについて答える。利用者自身の性格は扱わない)
 # ---------------------------------------------------------------------------
 
 

@@ -1,5 +1,5 @@
 schema_version: 1
-character_id: sample_kuchibeta
+persona_id: sample_kuchibeta
 version: 0.1.0
 status: draft
 name: ミナト
@@ -44,7 +44,7 @@ adaptation:
   - speech_endings
   - catchphrases
   - core_values
-  - character_name
+  - persona_name
 preferences:
 - topic: ねこ
   affinity: 0.7

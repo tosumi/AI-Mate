@@ -1,0 +1,103 @@
+# 昇格(再利用するワークフロー。branch-strategy.md の §2・§3。B3・B25)。
+# - 昇格元のレジストリから、昇格先のレジストリへ、同じ SHA のイメージを写し、中身(ダイジェスト)が同じことを確かめてから、
+#   deploy-app.yml で配信する。イメージは作らない(試したものと同じものを配信する)。
+# - 配信の前に確かめる: そのコミットが昇格元のブランチに含まれている(stg なら main、prd なら stg)、昇格元にイメージがある。
+# - 昇格先の変数(<前置き>AZURE_RESOURCE_GROUP)がないあいだは、何もしない(stg・prd の環境は、一般公開を決めるまで作らない。B26)。
+# - Azure へのサインインは、昇格先のデプロイ用の ID(OIDC)。その ID に、昇格元のレジストリを読む権限と、昇格先のレジストリに書く権限が要る。
+name: promote
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 昇格先の環境の名前(stg・prd)
+        type: string
+        required: true
+      source_branch:
+        description: そのコミットが含まれているべきブランチ(stg なら main、prd なら stg)
+        type: string
+        required: true
+      source_prefix:
+        description: 昇格元のリポジトリの変数の前置き(dev は空、stg は STG_)
+        type: string
+        required: false
+        default: ""
+      target_prefix:
+        description: 昇格先のリポジトリの変数の前置き(stg は STG_、prd は PRD_)
+        type: string
+        required: true
+      sha:
+        description: 昇格するコミットの SHA
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # OIDC のトークンを取るため
+
+jobs:
+  copy-image:
+    # 昇格先の環境ができるまでは、何もしない(このジョブと、あとの配信を飛ばす)
+    if: vars[format('{0}AZURE_RESOURCE_GROUP', inputs.target_prefix)] != ''
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ inputs.sha }}
+      SOURCE_BRANCH: ${{ inputs.source_branch }}
+      SOURCE_ACR: ${{ vars[format('{0}AZURE_ACR_NAME', inputs.source_prefix)] }}
+      SOURCE_SUBSCRIPTION: ${{ vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.source_prefix)] }}
+      TARGET_ACR: ${{ vars[format('{0}AZURE_ACR_NAME', inputs.target_prefix)] }}
+      TARGET_SUBSCRIPTION: ${{ vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.target_prefix)] }}
+    steps:
+      - name: 入力を確かめる
+        run: |
+          case "${{ inputs.environment }}" in stg | prd) ;; *) echo "昇格先は stg か prd です" >&2; exit 1 ;; esac
+          case "$SOURCE_BRANCH" in main | stg) ;; *) echo "昇格元のブランチが正しくありません" >&2; exit 1 ;; esac
+          if ! echo "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then echo "SHA は40桁で指定します" >&2; exit 1; fi
+          if [ -z "$SOURCE_ACR" ] || [ -z "$TARGET_ACR" ] || [ -z "$SOURCE_SUBSCRIPTION" ] || [ -z "$TARGET_SUBSCRIPTION" ]; then
+            echo "レジストリかサブスクリプションの変数がありません" >&2; exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 昇格元のブランチに含まれているかを確かめるため
+
+      - name: そのコミットが、昇格元のブランチに含まれているかを確かめる
+        run: |
+          git fetch --no-tags origin "$SOURCE_BRANCH"
+          if ! git merge-base --is-ancestor "$SHA" "origin/$SOURCE_BRANCH"; then
+            echo "このコミットは $SOURCE_BRANCH に含まれていません(早送りだけで進めます。§2)" >&2
+            exit 1
+          fi
+
+      - uses: azure/login@v3.1.0 # 主版の目印(v3)は公開されていないので、正確な版を指定する
+        with:
+          client-id: ${{ vars[format('{0}AZURE_DEPLOY_CLIENT_ID', inputs.target_prefix)] }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.target_prefix)] }}
+
+      - name: イメージを写し、中身が同じことを確かめる
+        run: |
+          tag="mycompanion:${SHA::12}"
+          # 昇格元にイメージがあること(なければ、ここで止まる)
+          source_digest=$(az acr repository show --name "$SOURCE_ACR" --subscription "$SOURCE_SUBSCRIPTION" --image "$tag" --query digest -o tsv)
+          if [ -z "$source_digest" ]; then echo "昇格元にイメージがありません" >&2; exit 1; fi
+          # 昇格先にすでにあれば写さない(上書きしない)。なければ写す
+          target_digest=$(az acr repository show --name "$TARGET_ACR" --subscription "$TARGET_SUBSCRIPTION" --image "$tag" --query digest -o tsv 2>/dev/null || true)
+          if [ -z "$target_digest" ]; then
+            source_id=$(az acr show --name "$SOURCE_ACR" --subscription "$SOURCE_SUBSCRIPTION" --query id -o tsv)
+            az acr import --name "$TARGET_ACR" --subscription "$TARGET_SUBSCRIPTION" --registry "$source_id" --source "$tag" --image "$tag"
+            target_digest=$(az acr repository show --name "$TARGET_ACR" --subscription "$TARGET_SUBSCRIPTION" --image "$tag" --query digest -o tsv)
+          fi
+          if [ "$source_digest" != "$target_digest" ]; then
+            echo "写したイメージの中身(ダイジェスト)が、昇格元と違います" >&2
+            exit 1
+          fi
+          echo "イメージの中身が同じことを確かめました: $tag"
+
+  deploy:
+    needs: copy-image
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: ${{ inputs.environment }}
+      var_prefix: ${{ inputs.target_prefix }}
+      sha: ${{ inputs.sha }}

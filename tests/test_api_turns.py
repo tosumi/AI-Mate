@@ -33,13 +33,13 @@ class FakeUsers:
 @pytest.fixture
 def env():
     stores = InMemoryStores()
-    stores.add_character(Persona(character_id="char_1", name="ミナト", persona_prompt="秘密の人格プロンプト"))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト", persona_prompt="秘密の人格プロンプト"))
     llm = MockLLMClient()
     deps = AppDeps(
         verifier=FakeVerifier(),
         users=FakeUsers(),
         engine=Engine(llm, stores, EngineSettings()),
-        characters=stores,
+        personas=stores,
     )
     return TestClient(create_app(deps)), stores, llm
 
@@ -48,8 +48,8 @@ def _auth(name: str = "a") -> dict[str, str]:
     return {"Authorization": f"Bearer good-{name}"}
 
 
-def _body(text: str, character_id: str = "char_1") -> dict[str, str]:
-    return {"channel": "cli", "character_id": character_id, "text": text}
+def _body(text: str, persona_id: str = "char_1") -> dict[str, str]:
+    return {"channel": "cli", "persona_id": persona_id, "text": text}
 
 
 def test_turn_requires_auth(env):
@@ -93,7 +93,7 @@ def test_users_do_not_share_sessions(env):
     [
         (_body(" "), 400, "empty_input"),
         (_body("あ" * 2001), 413, "input_too_long"),
-        (_body("やあ", "char_x"), 404, "character_not_found"),
+        (_body("やあ", "char_x"), 404, "persona_not_found"),
     ],
 )
 def test_engine_errors_map_to_http(env, body, status, code):
@@ -110,17 +110,17 @@ def test_llm_failure_is_503_without_internal_details(env):
     assert "mock" not in response.text and "Traceback" not in response.text
 
 
-def test_characters_list_does_not_expose_persona_prompt(env):
+def test_personas_list_does_not_expose_persona_prompt(env):
     client, _, _ = env
-    response = client.get("/v1/characters", headers=_auth())
-    assert response.json() == [{"character_id": "char_1", "name": "ミナト"}]
+    response = client.get("/v1/personas", headers=_auth())
+    assert response.json() == [{"persona_id": "char_1", "name": "ミナト"}]
     assert "秘密" not in response.text
 
 
 def test_close_session(env):
     client, _, _ = env
     client.post("/v1/turns", json=_body("やあ"), headers=_auth())
-    close = {"character_id": "char_1"}
+    close = {"persona_id": "char_1"}
     assert client.post("/v1/sessions/close", json=close, headers=_auth()).json() == {"closed": True}
     assert client.post("/v1/sessions/close", json=close, headers=_auth()).json() == {"closed": False}
 
@@ -157,14 +157,14 @@ def test_conversation_returns_recent_turns_even_after_the_idle_timeout(env):
     client, stores, _ = env
     client.post("/v1/turns", json=_body("今日は楽しい"), headers=_auth("a"))
     client.post("/v1/turns", json=_body("明日も晴れるといいな"), headers=_auth("a"))
-    data = client.get("/v1/conversation?character_id=char_1", headers=_auth("a")).json()
+    data = client.get("/v1/conversation?persona_id=char_1", headers=_auth("a")).json()
     assert [t["user_input"] for t in data["turns"]] == ["今日は楽しい", "明日も晴れるといいな"]
     assert [t["turn_no"] for t in data["turns"]] == [1, 2] and data["session_id"]
     assert all(t["reply_text"] and t["session_id"] == data["session_id"] for t in data["turns"])
-    assert client.get("/v1/conversation?character_id=char_1", headers=_auth("b")).json() == {
+    assert client.get("/v1/conversation?persona_id=char_1", headers=_auth("b")).json() == {
         "session_id": None, "turns": []
     }
-    assert client.get("/v1/conversation?character_id=char_1").status_code == 401
+    assert client.get("/v1/conversation?persona_id=char_1").status_code == 401
     # 無入力の期限(30分)を過ぎても、ターンは返す(進行中の会話ではないので、session_id は None)
     (key,) = stores.turns
     engine = client.app.state.deps.engine
@@ -179,14 +179,14 @@ def test_conversation_spans_sessions_and_keeps_only_the_latest_turns(env):
     # 終わった会話と新しい会話をまたいで、直近の件数だけ、古い順に返す。各ターンに、そのセッションを付ける
     client, _, _ = env
     client.post("/v1/turns", json=_body("前の会話"), headers=_auth("a"))
-    client.post("/v1/sessions/close", json={"character_id": "char_1"}, headers=_auth("a"))
+    client.post("/v1/sessions/close", json={"persona_id": "char_1"}, headers=_auth("a"))
     client.post("/v1/turns", json=_body("新しい会話"), headers=_auth("a"))
-    data = client.get("/v1/conversation?character_id=char_1", headers=_auth("a")).json()
+    data = client.get("/v1/conversation?persona_id=char_1", headers=_auth("a")).json()
     assert [t["user_input"] for t in data["turns"]] == ["前の会話", "新しい会話"]
     first, second = data["turns"]
     assert first["session_id"] != second["session_id"] and second["session_id"] == data["session_id"]
     client.app.state.deps.engine._settings = client.app.state.deps.engine._settings.model_copy(
         update={"conversation_restore_turns": 1}
     )
-    data = client.get("/v1/conversation?character_id=char_1", headers=_auth("a")).json()
+    data = client.get("/v1/conversation?persona_id=char_1", headers=_auth("a")).json()
     assert [t["user_input"] for t in data["turns"]] == ["新しい会話"]

@@ -31,7 +31,7 @@ SessionCloser = Callable[[uuid.UUID, str, uuid.UUID, datetime], Awaitable[bool]]
 AuditPurger = Callable[[datetime], Awaitable[int]]
 IdentityDeleter = Callable[[str, datetime], Awaitable[bool]]  # 削除する。完全に消えて、記録を完了にしたら True
 PendingIdentities = Callable[[], Awaitable[list[str]]]
-# 自発発話の候補: 最後の会話がこの時刻より前の (user_id, character_id, timezone)。許可したユーザーだけ
+# 自発発話の候補: 最後の会話がこの時刻より前の (user_id, persona_id, timezone)。許可したユーザーだけ
 ProactiveLister = Callable[[datetime], Awaitable[list[tuple[uuid.UUID, str, str]]]]
 # 自発発話を1組で行う。結果の理由のコード(ok / quiet_hours / no_topic …)を返す
 ProactiveSpeaker = Callable[[uuid.UUID, str, datetime], Awaitable[str]]
@@ -59,8 +59,8 @@ async def plan_due(
     jobs: list[Job] = []
     if idle_sessions is not None:
         cutoff = now - timedelta(minutes=settings.session_idle_timeout_minutes)
-        for user_id, character_id, session_id in await idle_sessions(cutoff):
-            jobs.append(Job("close_session", user_id=user_id, character_id=character_id, session_id=session_id))
+        for user_id, persona_id, session_id in await idle_sessions(cutoff):
+            jobs.append(Job("close_session", user_id=user_id, persona_id=persona_id, session_id=session_id))
 
     for target in await manager.store.consolidation_targets():
         if target.oldest_day is None:
@@ -70,7 +70,7 @@ async def plan_due(
         if target.oldest_day < today:
             jobs.append(
                 Job(
-                    "consolidate_daily", user_id=target.user_id, character_id=target.character_id,
+                    "consolidate_daily", user_id=target.user_id, persona_id=target.persona_id,
                     timezone=target.timezone, day=target.oldest_day.isoformat(),
                 )
             )  # fmt: skip
@@ -81,12 +81,12 @@ async def plan_due(
             if today.day < settings.memory_monthly_day:
                 continue
             period = previous_month(today)
-            summaries = await manager.store.list(scope.user_id, scope.character_id, kind="monthly_summary")
+            summaries = await manager.store.list(scope.user_id, scope.persona_id, kind="monthly_summary")
             if any(m.period == period and not m.stale for m in summaries):
                 continue
             jobs.append(
                 Job(
-                    "consolidate_monthly", user_id=scope.user_id, character_id=scope.character_id,
+                    "consolidate_monthly", user_id=scope.user_id, persona_id=scope.persona_id,
                     timezone=scope.timezone, period=period,
                 )
             )  # fmt: skip
@@ -97,12 +97,12 @@ async def plan_due(
             settings.proactive_base_hours * (1.0 - settings.proactive_relationship_boost),
             settings.proactive_repeat_base_hours,  # 2回目以降の最短(initiative = 1)
         )
-        for user_id, character_id, timezone in await proactive_candidates(now - timedelta(hours=shortest)):
+        for user_id, persona_id, timezone in await proactive_candidates(now - timedelta(hours=shortest)):
             if proactive_policy.in_quiet_hours(
                 now, timezone, settings.proactive_quiet_start, settings.proactive_quiet_end
             ):
                 continue
-            jobs.append(Job("proactive", user_id=user_id, character_id=character_id, timezone=timezone))
+            jobs.append(Job("proactive", user_id=user_id, persona_id=persona_id, timezone=timezone))
 
     if include_audit_purge:
         jobs.append(Job("purge_audit_logs"))
@@ -144,13 +144,13 @@ class JobRunner:
     async def _run_close_session(self, job: Job, now: datetime) -> JobResult:
         if self._close_session is None:
             return JobResult("skipped")
-        assert job.user_id and job.character_id and job.session_id
-        closed = await self._close_session(job.user_id, job.character_id, job.session_id, now)
+        assert job.user_id and job.persona_id and job.session_id
+        closed = await self._close_session(job.user_id, job.persona_id, job.session_id, now)
         return JobResult("done", {"sessions_closed": int(closed)})
 
     async def _run_consolidate_daily(self, job: Job, now: datetime) -> JobResult:
-        assert job.user_id and job.character_id and job.day
-        persona = await self._get_persona(job.character_id)
+        assert job.user_id and job.persona_id and job.day
+        persona = await self._get_persona(job.persona_id)
         if persona is None:
             return JobResult("skipped")
         timezone = job.timezone or "Asia/Tokyo"
@@ -162,7 +162,7 @@ class JobRunner:
         # 古い日から順に処理する。失敗したら、後の日を先に処理しない(次回に再試行する)
         while day < today:
             run = await self._manager.consolidate_daily(
-                job.user_id, job.character_id, persona, day, now, keep_sensitive=keep, timezone=timezone
+                job.user_id, job.persona_id, persona, day, now, keep_sensitive=keep, timezone=timezone
             )
             if run.status == "success":
                 counts["daily"] += 1
@@ -173,11 +173,11 @@ class JobRunner:
         return JobResult("done", counts)
 
     async def _run_consolidate_monthly(self, job: Job, now: datetime) -> JobResult:
-        assert job.user_id and job.character_id and job.period
-        run = await self._manager.consolidate_monthly(job.user_id, job.character_id, job.period, now)
+        assert job.user_id and job.persona_id and job.period
+        run = await self._manager.consolidate_monthly(job.user_id, job.persona_id, job.period, now)
         if run.status == "failed":
             return JobResult("failed", {"monthly_failed": 1})
-        await self._manager.expire(job.user_id, job.character_id, now)
+        await self._manager.expire(job.user_id, job.persona_id, now)
         return JobResult("done", {"monthly": int(run.status == "success")})
 
     async def _run_purge_audit_logs(self, job: Job, now: datetime) -> JobResult:
@@ -203,9 +203,9 @@ class JobRunner:
     async def _run_proactive(self, job: Job, now: datetime) -> JobResult:
         if self._proactive is None:
             return JobResult("skipped")
-        assert job.user_id and job.character_id
+        assert job.user_id and job.persona_id
         try:
-            reason = await self._proactive(job.user_id, job.character_id, now)
+            reason = await self._proactive(job.user_id, job.persona_id, now)
         except Exception as exc:  # noqa: BLE001 - 種類だけをログに出す(次の回に、もう一度判定する)
             logger.warning("自発発話に失敗しました: %s", type(exc).__name__)
             return JobResult("failed", {"proactive_failed": 1})

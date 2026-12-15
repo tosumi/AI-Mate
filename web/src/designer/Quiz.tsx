@@ -1,4 +1,4 @@
-// 診断(方式B。ペルソナデザイナ仕様書 §7.2)。想定するキャラクタについて答え、性格タイプを決める。
+// 診断(方式B。ペルソナデザイナ仕様書 §7.2)。想定するペルソナについて答え、性格タイプを決める。
 // 採点はサーバー(CLI と同じ処理)。回答はこの画面の中だけに持ち、採用したときだけ定義に入れる。
 
 import { useEffect, useState } from "react";
@@ -39,7 +39,7 @@ export function QuizPanel({ api, onAdopt }: { api: DesignerApi; onAdopt: (basePe
 
   const questionRow = (q: { id: string; text: string }) => (
     <fieldset key={q.id} className="dz-question">
-      <legend>このキャラクタは、{q.text}</legend>
+      <legend>このペルソナは、{q.text}</legend>
       <div className="dz-scale">
         {SCALE.map(([value, label]) => (
           <label key={value} title={label}>

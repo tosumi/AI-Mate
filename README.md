@@ -11,8 +11,8 @@
 > サービスとしての名前(利用者に見える名前)は **FureAI ペルソナ** です。MyCompanion は、プロジェクト(リポジトリ・パッケージ)の名前です。<br>
 > The user-facing service name is **FureAI Persona** (FureAI ペルソナ). MyCompanion is the project (repository and package) name.
 
-ユーザーの発話から感情を推定して理解し、キャラクタの性格を保ったまま、その感情に応じて応答を調整する**対話パートナーAI**のプロジェクトです。<br>
-A **conversational companion AI** that infers the user's emotions from what they say and adapts its replies to them, while each character keeps its own personality.
+ユーザーの発話から感情を推定して理解し、ペルソナの性格を保ったまま、その感情に応じて応答を調整する**対話パートナーAI**のプロジェクトです。<br>
+A **conversational companion AI** that infers the user's emotions from what they say and adapts its replies to them, while each persona keeps its own personality.
 
 <p align="center">
   <img src="docs/images/title.png" alt="タイトル画面 / Title screen" width="720">
@@ -27,12 +27,12 @@ A **conversational companion AI** that infers the user's emotions from what they
 
 | | 日本語 | English |
 |---|---|---|
-| 会話 / Chat | 4人のキャラクタ(口下手・寡黙・人なつこい・おしゃべり)と、Web またはコマンドラインで話せる。応答は逐次表示。性格によっては、黙る・相づちだけで返すこともある | Chat with four characters (tongue-tied, taciturn, friendly, talkative) on the web or CLI. Replies stream in; depending on personality, a character may stay silent or just nod along |
-| 感情と関係 / Emotion & relationship | 発話ごとに感情を推定し、ユーザーとキャラクタの両方の感情状態と、ペアごとの関係値(-20〜+20)を更新する。関係が深まるほど、口数と感情の表出が増える | Each turn estimates emotion and updates both the user's and the character's emotional state plus a per-pair relationship score (-20 to +20). Closer relationships make the character more talkative and expressive |
+| 会話 / Chat | 4人のペルソナ(口下手・寡黙・人なつこい・おしゃべり)と、Web またはコマンドラインで話せる。応答は逐次表示。性格によっては、黙る・相づちだけで返すこともある | Chat with four personas (tongue-tied, taciturn, friendly, talkative) on the web or CLI. Replies stream in; depending on personality, a character may stay silent or just nod along |
+| 感情と関係 / Emotion & relationship | 発話ごとに感情を推定し、ユーザーとペルソナの両方の感情状態と、ペアごとの関係値(-20〜+20)を更新する。関係が深まるほど、口数と感情の表出が増える | Each turn estimates emotion and updates both the user's and the character's emotional state plus a per-pair relationship score (-20 to +20). Closer relationships make the character more talkative and expressive |
 | 記憶 / Memory | 短期・中期・長期の3層。毎日・毎月の整理、想起による再活性化、話題ごとの経過。ユーザーは確認・削除できる | Three-tier memory (short, mid, long term) with daily and monthly consolidation, recall-based reactivation and per-topic timelines. Users can review and delete memories |
-| 話しかけ / Proactive messages | しばらく会話がないとき、キャラクタから記憶の話題で話しかける(設定で有効にした人だけ。夜間・連続・つらい話のあとは控える)。ブラウザの通知にも対応 | When the user has been quiet, the character may start a conversation about a remembered topic (opt-in; not at night, not repeatedly, not after distressing talks). Supports browser push notifications |
-| デザイナ / Persona designer | 質問に答えるだけ(ウィザード)、または項目ごとに、キャラクタを設計できる。検査(lint)、模擬のシミュレーション、性格タイプの可視化 | Design a character by answering questions (wizard) or field by field, with linting, mock simulation and personality visualisation |
-| 運営 / Operations | 運営者の画面(ロール別)。報告の確認、評価の集計、監査ログ、Azure のダッシュボード、キャラクタの提出・承認・公開。**会話の本文は、どのロールも読めない** | Role-based operator console: user reports, rating summaries, audit log, Azure dashboard, and character submission/approval/publishing. **No role can read conversation text** |
+| 話しかけ / Proactive messages | しばらく会話がないとき、ペルソナから記憶の話題で話しかける(設定で有効にした人だけ。夜間・連続・つらい話のあとは控える)。ブラウザの通知にも対応 | When the user has been quiet, the character may start a conversation about a remembered topic (opt-in; not at night, not repeatedly, not after distressing talks). Supports browser push notifications |
+| デザイナ / Persona designer | 質問に答えるだけ(ウィザード)、または項目ごとに、ペルソナを設計できる。検査(lint)、模擬のシミュレーション、性格タイプの可視化 | Design a character by answering questions (wizard) or field by field, with linting, mock simulation and personality visualisation |
+| 運営 / Operations | 運営者の画面(ロール別)。報告の確認、評価の集計、監査ログ、Azure のダッシュボード、ペルソナの提出・承認・公開。**会話の本文は、どのロールも読めない** | Role-based operator console: user reports, rating summaries, audit log, Azure dashboard, and character submission/approval/publishing. **No role can read conversation text** |
 
 ### 画面 / Screens
 
@@ -67,7 +67,7 @@ flowchart LR
   C -->|HTTPS + Entra token| API
   subgraph Azure["Azure (Japan East)"]
     API["API (FastAPI, Container Apps)"]
-    PG[("PostgreSQL + pgvector<br/>memory, state, relationship<br/>row-level security per user x character")]
+    PG[("PostgreSQL + pgvector<br/>memory, state, relationship<br/>row-level security per user x persona")]
     CO[("Cosmos DB<br/>turns, emotion events (TTL)")]
     SB["Service Bus"]
     JOB["Worker job (hourly)<br/>consolidation, proactive, deletion"]
@@ -105,12 +105,12 @@ flowchart TD
 
 ### 設計の要点 / Design highlights
 
-- **安全はコードで強制する / Safety enforced in code**: 危機の兆候があれば相談窓口を案内し、無言にしない。18歳未満と扱う利用者には、キャラクタの恋愛的な表現を出さない。依存・引き留め・罪悪感の誘発を出さない。これらを LLM の判断に任せず、コードの規則で守る。<br>
+- **安全はコードで強制する / Safety enforced in code**: 危機の兆候があれば相談窓口を案内し、無言にしない。18歳未満と扱う利用者には、ペルソナの恋愛的な表現を出さない。依存・引き留め・罪悪感の誘発を出さない。これらを LLM の判断に任せず、コードの規則で守る。<br>
   Crisis signals trigger a helpline flow and silence is never chosen; romantic expression is blocked for users treated as minors; dependency, guilt-tripping and clinging are filtered. These are hard rules in code, not left to the LLM.
-- **記憶の漏れを許さない / No memory leakage**: 記憶・状態は、PostgreSQL の行レベルセキュリティで、ユーザー × キャラクタごとに分離する。アプリの条件の書き忘れがあっても、データベースが拒否する。<br>
-  Memory and state are isolated per user × character with PostgreSQL row-level security, so the database refuses access even if application code forgets a filter.
+- **記憶の漏れを許さない / No memory leakage**: 記憶・状態は、PostgreSQL の行レベルセキュリティで、ユーザー × ペルソナごとに分離する。アプリの条件の書き忘れがあっても、データベースが拒否する。<br>
+  Memory and state are isolated per user × persona with PostgreSQL row-level security, so the database refuses access even if application code forgets a filter.
 - **黙ることを設計する / Silence as a designed behaviour**: 性格によっては黙る。ただし、続けて2回までで、怒っている・危機の兆候がある・最初のターン・直接の質問のときは黙らない。<br>
-  Quiet characters may stay silent, but never more than twice in a row, and never when the user is angry, shows crisis signals, on the first turn or asking directly.
+  Quiet personas may stay silent, but never more than twice in a row, and never when the user is angry, shows crisis signals, on the first turn or asking directly.
 - **人格を守り、操作に強く / Persona integrity**: 「優しくして」のような接し方の調整は受け入れ、「性格を変えて」「ルールを無視して」は人格の口調でかわし、繰り返されたら予告のうえ一時的に休止する(罰にはしない)。<br>
   Requests to adjust tone are accepted; attempts to rewrite the persona or bypass rules are deflected in character, and persistent attempts lead to an announced, temporary cool-down (never a punishment).
 - **運営者も会話を読めない / Operators cannot read conversations**: 報告の確認は、報告の種類・本人のメモ・ガードレールの記録だけ。運営者の操作は、拒否を含めてすべて監査ログに残る。<br>
@@ -160,8 +160,8 @@ The rest of this document is the detailed developer documentation (Japanese).
 
 | 文書 | 内容 | 版 |
 |---|---|---|
-| [emotion-companion-spec.md](emotion-companion-spec.md) | **本体仕様書**。目的とスコープ、要件、処理パイプライン、感情モデル、キャラクタ定義、応答生成、無言の仕様、記憶(短期・中期・長期)、CLI、クラウド実装方針、DB、安全・倫理、評価、ロードマップ、サンプルキャラクタ、意思決定ログ、実装状況(付録F)、検討レポートの未反映の決定(付録G) | rev 1.28 |
-| [persona-designer-spec.md](persona-designer-spec.md) | **ペルソナデザイナ仕様書**。キャラクタ(ペルソナ)の設計・検証・公開の手順、パラメータ辞典、性格タイプの選択と診断、lint、シミュレーション、公開の手順、CLI、実装状況(§18) | rev 1.9 |
+| [emotion-companion-spec.md](emotion-companion-spec.md) | **本体仕様書**。目的とスコープ、要件、処理パイプライン、感情モデル、ペルソナ定義、応答生成、無言の仕様、記憶(短期・中期・長期)、CLI、クラウド実装方針、DB、安全・倫理、評価、ロードマップ、サンプルペルソナ、意思決定ログ、実装状況(付録F)、検討レポートの未反映の決定(付録G) | rev 1.29 |
+| [persona-designer-spec.md](persona-designer-spec.md) | **ペルソナデザイナ仕様書**。ペルソナの設計・検証・公開の手順、パラメータ辞典、性格タイプの選択と診断、lint、シミュレーション、公開の手順、CLI、実装状況(§18) | rev 1.10 |
 | [collaborator-guide.md](collaborator-guide.md) | **試験の協力者向けの案内**。Web の画面での会話、評価(1〜5 と「詳しく」)、自発発話の見方、報告、自分のデータの扱い(CLI は付録) |
 | [.env.example](.env.example) | **環境変数のひな形**。Azureのアカウント・リソースグループ・エンドポイントなどの変数名(値は空)。値は`.env`(Git の対象外)に書き、`scripts/load-env.ps1`で読み込む。規則は本体仕様書 §11.5.9 | — |
 
@@ -172,27 +172,27 @@ The rest of this document is the detailed developer documentation (Japanese).
 ### 読む順番
 
 1. 本体仕様書 §1(目的とスコープ)、§3(全体像)
-2. 本体仕様書 §6(キャラクタ定義)、§8(応答生成)
+2. 本体仕様書 §6(ペルソナ定義)、§8(応答生成)
 3. ペルソナデザイナ仕様書 §2(設計ワークフロー)、§7(性格タイプ)
-4. 必要に応じて、本体仕様書の付録(応答例、サンプルキャラクタ、文体カード)
+4. 必要に応じて、本体仕様書の付録(応答例、サンプルペルソナ、文体カード)
 
 ## 概要
 
 ### 目標
 
-応答の目標レベルは「L3」(認識 → 解釈 → 適切な振る舞い)です。感情を数値化するだけでなく、キャラクタとして状況に合った応答を返します。
+応答の目標レベルは「L3」(認識 → 解釈 → 適切な振る舞い)です。感情を数値化するだけでなく、ペルソナとして状況に合った応答を返します。
 
 ### 処理の流れ
 
 ```
-ユーザー発話(認証済みのユーザー、選択中のキャラクタ)
+ユーザー発話(認証済みのユーザー、選択中のペルソナ)
   │
   入力のスクリーニング・クールダウン中かの確認
   │
   ├─ 感情推定・話題タグ付け・人格への要求・リスク ─┐
   └─ 記憶の検索(短期・中期・長期 + ワーキングセット)┤
                                                    ↓
-              感情状態の更新(ユーザー / キャラクタ、関係値)
+              感情状態の更新(ユーザー / ペルソナ、関係値)
                                                    ↓
           応答方針の決定(Planner。話題を振るときは Topic Selector)
                                                    ↓
@@ -207,17 +207,17 @@ The rest of this document is the detailed developer documentation (Japanese).
 
 ### 主な設計方針
 
-- **応答は1回で作る**(2026-11-20 に変更): 性格(性格タイプ、人格、記憶)に、感情状態と応答方針(戦略、トーン、長さ、キャラクタの感情の表し方)を指示として加え、1回の呼び出しで応答を作る。以前の「**下書き(感情の情報なし)→ 感情フィルタの2段階**」は、読み比べで差がなく、遅延が大きかったため、**検証用**に残している(人格の話し方が崩れていないかの基準、フィルタの効果の測定、モデルの比較)。`compose`(single / two_stage)で、ターンごとに選べる。
-- **感情状態は2系統**: ユーザーの感情の推定値と、キャラクタ自身の感情。各3層(瞬間、セッション、長期)で管理する。ユーザーの感情の推定値も、**キャラクタごとに分離**する(キャラクタは、別のキャラクタとの会話を知らない)。例外は、安全のための最小限のフラグ(直近の危機の兆候の時刻と免除の期限)だけで、制限の免除と無言の禁止にのみ使う。
-- **関係値(-20〜+20)**: キャラクタとユーザーのペアごとの関係の度合い。大きいほど、キャラクタの感情がユーザーの感情に同期し、口数と感情表出が増える。負の値(敵対・冷淡)では同期しない。
+- **応答は1回で作る**(2026-11-20 に変更): 性格(性格タイプ、人格、記憶)に、感情状態と応答方針(戦略、トーン、長さ、ペルソナの感情の表し方)を指示として加え、1回の呼び出しで応答を作る。以前の「**下書き(感情の情報なし)→ 感情フィルタの2段階**」は、読み比べで差がなく、遅延が大きかったため、**検証用**に残している(人格の話し方が崩れていないかの基準、フィルタの効果の測定、モデルの比較)。`compose`(single / two_stage)で、ターンごとに選べる。
+- **感情状態は2系統**: ユーザーの感情の推定値と、ペルソナ自身の感情。各3層(瞬間、セッション、長期)で管理する。ユーザーの感情の推定値も、**ペルソナごとに分離**する(ペルソナは、別のペルソナとの会話を知らない)。例外は、安全のための最小限のフラグ(直近の危機の兆候の時刻と免除の期限)だけで、制限の免除と無言の禁止にのみ使う。
+- **関係値(-20〜+20)**: ペルソナとユーザーのペアごとの関係の度合い。大きいほど、ペルソナの感情がユーザーの感情に同期し、口数と感情表出が増える。負の値(敵対・冷淡)では同期しない。
 - **性格タイプ(16プリセット、4軸の連続値)**: 表出パラメータの既定値と、応答の生成に渡す文体カードを決める。口下手・寡黙・人懐こい・おしゃべりは、その既定値への差分(表出プロファイル)として扱う。
 - **無言**: 応答しない選択肢を持つ。ただし、絶対ルールとして**連続2回まで**、ユーザーの怒りが一定以上のとき(既定0.6)は**無条件で禁止**。危機兆候、最初のターン、直接の質問なども禁止条件に含む。
 - **記憶は短期・中期・長期の3層**: 会話から作られる記憶は、まず**短期**に置かれる。**1日に1回**(既定は午前4時)、その日の記憶を整理して**中期**に移す(日次整理)。さらに**1か月ごと**に、前月分の中期記憶の概要を**長期**に追記する(月次整理)。重要な事実や繰り返し現れる事実は、中期から長期へ昇格する。中期は一定期間(既定90日)で忘却される。ユーザーは三層とも確認・訂正・削除でき、削除は要約や概要などの派生物にも及ぶ。
-- **想起と再活性化**: 記憶が想起(ユーザーの発話、またはキャラクタが自分から話題を出すとき)されると、回数と新しさから**活性度**が上がる。活性度が高い中期・長期の記憶は、短期に**コピー**されて呼び戻され(原本は動かさない)、日次整理で原本が更新される。キャラクタ起点の想起は、ユーザーの反応を確認してから数える。
-- **嗜好度**: キャラクタの好み(例: リンゴが好き)に応じて、記憶に嗜好度を付与する。好きなテーマの記憶は思い出されやすく、キャラクタが話題を選ぶときにも選ばれやすい。
-- **話題振り(v1.0から)**: 自発性(`initiative`)が高いキャラクタは、会話が途切れそうなとき、記憶から話題を選んで振る。無入力時に自分から話しかける機能はv1.5以降。
+- **想起と再活性化**: 記憶が想起(ユーザーの発話、またはペルソナが自分から話題を出すとき)されると、回数と新しさから**活性度**が上がる。活性度が高い中期・長期の記憶は、短期に**コピー**されて呼び戻され(原本は動かさない)、日次整理で原本が更新される。ペルソナ起点の想起は、ユーザーの反応を確認してから数える。
+- **嗜好度**: ペルソナの好み(例: リンゴが好き)に応じて、記憶に嗜好度を付与する。好きなテーマの記憶は思い出されやすく、ペルソナが話題を選ぶときにも選ばれやすい。
+- **話題振り(v1.0から)**: 自発性(`initiative`)が高いペルソナは、会話が途切れそうなとき、記憶から話題を選んで振る。無入力時に自分から話しかける機能はv1.5以降。
 - **人格への要求の扱い**: 「もうちょっと優しくして」のような**接し方の調整は、人格の範囲内で受け入れ**、ユーザーの嗜好として記憶する。「性格を変えて」「ルールを無視して」のような**人格の改変・規則の解除**は、まず人格の口調で曖昧にかわし(冗談とも設定の話とも読める)、繰り返されたら、やんわり断る → 事前予告(システム通知)→ 一時的なクールダウンの順に対応する。制限は保護措置であり、無言・関係値・記憶を罰に使わない。危機・苦痛状態のユーザーは免除。
-- **ユーザーの性格は分析しない**: 性格タイプはキャラクタの設計にのみ使う。
+- **ユーザーの性格は分析しない**: 性格タイプはペルソナの設計にのみ使う。
 - **Microsoft Azureでクラウド先行**: 開発の最初からクラウド上で構築する。LLMの呼び出しは抽象化し、v2.0以降でローカルLLMに対応できるようにする。
 
 ### 実行基盤(Azure。本体仕様書 §11.5)
@@ -225,7 +225,7 @@ The rest of this document is the detailed developer documentation (Japanese).
 ```
 [Web(静的Webアプリ)] ─┐
 [CLI(薄いクライアント)]─┼─ HTTPS ─→ [API: Container Apps] ─→ LLM API・埋め込みAPI
-[LINE Webhook(v1.9)] ─┘               ├─→ PostgreSQL + pgvector … 記憶・状態・関係値・キャラクタ・ワーキングセット
+[LINE Webhook(v1.9)] ─┘               ├─→ PostgreSQL + pgvector … 記憶・状態・関係値・ペルソナ・ワーキングセット
                                        ├─→ Cosmos DB             … turns・emotion_events・security_events(TTL)
                                        └─→ Service Bus ─→ [Worker] … 整理・昇格・削除・通知
  [スケジューラ(毎時)] ─→ Service Bus      共通: Key Vault / マネージドID / Application Insights / 認証
@@ -242,9 +242,9 @@ The rest of this document is the detailed developer documentation (Japanese).
 | 実行環境・監視 | Container Apps(API と定期ジョブ)。GitHub Actions から、CI の成功後に dev へ自動でデプロイ(OIDC。秘密情報を GitHub に置かない)。Application Insights に、段ごとの遅延・件数だけを送る(会話の本文や ID は送らない) |
 | UI | CLIは、APIを呼ぶ薄いクライアント。Webは静的Webアプリ(v1.5) |
 | 認証(一般ユーザー) | Microsoft Entra External ID(メール OTP + Google / Apple)。匿名利用は不可。CLIはデバイスコード方式、LINEはリンクコード方式。アプリのDBにはメールを持たず、内部の `user_id` で紐づける |
-| 年齢 | 18歳未満フラグ(自己申告。既定は true)。**利用は禁止しない**。フラグが true のユーザーには、キャラクタ自身の恋愛的な表現を許可しない |
+| 年齢 | 18歳未満フラグ(自己申告。既定は true)。**利用は禁止しない**。フラグが true のユーザーには、ペルソナ自身の恋愛的な表現を許可しない |
 | スクリーニング | 多層防御。**注釈中心 + コードのハードルール**、重大カテゴリのみブロック。**自傷入力は遮断せず**危機フローへ。記憶経路の間接インジェクションは、書き込み前のスキャンと隔離で防ぐ |
-| 同時実行 | `user_id` × `character_id` の状態更新を直列化(アドバイザリロック、キュー) |
+| 同時実行 | `user_id` × `persona_id` の状態更新を直列化(アドバイザリロック、キュー) |
 
 サービス名は例で、機能の対応状況や提供リージョンは、構築時に確認します。
 
@@ -257,20 +257,20 @@ The rest of this document is the detailed developer documentation (Japanese).
 | EmotionEstimator | 感情推定、話題タグ付け |
 | StateManager / RelationshipManager | 感情状態、関係値の更新 |
 | MemoryManager | 記憶の書き込み(短期)、検索(三層)、日次整理、月次整理、昇格、想起と活性度、再活性化、嗜好度、削除 |
-| TopicSelector | キャラクタが自分から話題を出すとき、記憶をスキャンして話題を選ぶ |
+| TopicSelector | ペルソナが自分から話題を出すとき、記憶をスキャンして話題を選ぶ |
 | Planner / ResponseGate | 応答方針、応答するか(無言)の判定 |
 | Generator | 応答の生成(1回。検証用に、下書き → 感情フィルタの2段階も)、危機の場面の感情フィルタ |
 | SafetyGuard | 入力のスクリーニング、危機検知、出力前チェック、一時制限 |
 | PersonaRequestHandler | 人格への要求の段階の管理、クールダウン、システム通知 |
 | Scheduler / Worker | 整理対象の検出と、日次・月次整理、昇格、削除、通知、セッション終了処理の実行 |
 | LLMClient | LLM呼び出しの抽象化 |
-| ペルソナデザイナ | キャラクタの設計・検証・公開(CLI。v1.5でWeb UI) |
+| ペルソナデザイナ | ペルソナの設計・検証・公開(CLI。v1.5でWeb UI) |
 
 ## ロードマップ
 
 | 版 | 内容 |
 |---|---|
-| **v1.0** | テキスト入力、CLI(Azure上のAPIを呼ぶ薄いクライアント)。認証(Entra External ID)、感情推定、状態管理(キャラクタごと)、関係値と口数・表出の変調、性格タイプ、無言、記憶(短期・中期・長期、日次・月次の整理、想起・再活性化・嗜好度、話題振り)、人格への要求の扱い、スクリーニングと年齢フラグ、ペルソナデザイナ(CLI) |
+| **v1.0** | テキスト入力、CLI(Azure上のAPIを呼ぶ薄いクライアント)。認証(Entra External ID)、感情推定、状態管理(ペルソナごと)、関係値と口数・表出の変調、性格タイプ、無言、記憶(短期・中期・長期、日次・月次の整理、想起・再活性化・嗜好度、話題振り)、人格への要求の扱い、スクリーニングと年齢フラグ、ペルソナデザイナ(CLI) |
 | v1.5 | Webチャット。無入力時の自発的な発話(`initiative`)、ペルソナデザイナのWeb UI、運営者の権限 |
 | v1.9 | LINEチャットボット(リンクコード方式の連携、Webhookの署名検証) |
 | v2.0 | 音声・映像入力、ローカルLLM対応の検討 |
@@ -301,10 +301,10 @@ v1.0のマイルストーンは、M0(クラウド基盤)に続いて、M1〜M5�
 | 案 | 決定 | 記録 |
 |---|---|---|
 | 記憶の粒度の段階的な劣化(層が進むごとに、人名・日時・場所の詳細度を落とす) | 見送り(2026-10-13)。長期記憶の価値を損なうこと、昇格との整合、実装の複雑さを理由とする | 本体仕様書 §9.11 |
-| 記憶の検索基盤に Azure AI Search を使う | **不採用**(2026-10-29)。**他のユーザー・他のキャラクタの記憶が漏れるリスクを許容できない**(共有インデックスの分離はクエリのフィルタ依存で、行レベルセキュリティに相当する機能を確認できなかった)ため。二重管理による整合性・削除の弱さ、現状の規模でのメリットの小ささも理由。記憶は PostgreSQL + pgvector のまま | 本体仕様書 §9.11、§13.4.6、付録E |
+| 記憶の検索基盤に Azure AI Search を使う | **不採用**(2026-10-29)。**他のユーザー・他のペルソナの記憶が漏れるリスクを許容できない**(共有インデックスの分離はクエリのフィルタ依存で、行レベルセキュリティに相当する機能を確認できなかった)ため。二重管理による整合性・削除の弱さ、現状の規模でのメリットの小ささも理由。記憶は PostgreSQL + pgvector のまま | 本体仕様書 §9.11、§13.4.6、付録E |
 | 型つき判断モデル Jev(TypeSafe AI)による入力のスクリーニング | **将来の検討**(2026-10-23)。当面は使用しない。データ所在地(APAC域内)との衝突の恐れ、日本語の精度が未評価、敵対的な内容で判定が動くことが理由。再検討の条件は仕様書に記載 | 本体仕様書 §13.6 |
 | 運営者(ペルソナ設計者・承認者・サポート)の役割と権限の管理 | **将来の実装**(v1.5以降)。会話の閲覧は原則禁止。v1.0は暫定運用 | 本体仕様書 §13.7 |
-| ユーザーの感情の推定値(`user_state`)をキャラクタ間で共有する | **不採用**(2026-10-30)。キャラクタごとに分離する。例外として、安全のための最小限のフラグだけを共有する(付録E.3) | 本体仕様書 §4.2、§13.4.6、付録E |
+| ユーザーの感情の推定値(`user_state`)をペルソナ間で共有する | **不採用**(2026-10-30)。ペルソナごとに分離する。例外として、安全のための最小限のフラグだけを共有する(付録E.3) | 本体仕様書 §4.2、§13.4.6、付録E |
 | ワーキングセットを Cosmos DB に置く | **不採用**(2026-10-30)。状態更新と同じトランザクション・行レベルセキュリティのため、PostgreSQL に置く | 本体仕様書 §9.9.3、付録E |
 
 ## 安全・倫理の基本方針
@@ -315,8 +315,8 @@ v1.0のマイルストーンは、M0(クラウド基盤)に続いて、M1〜M5�
 - 感情データを、誘導、引き留め、依存の助長に使わない。
 - 危機兆候を検知したら、専用フローに切り替える。無言は選ばない。
 - 感情・記憶データは要配慮情報として扱い、ユーザーが確認・訂正・削除できる。
-- 他のユーザー、および同じユーザーの他のキャラクタの記憶が漏れることを許容しない。PostgreSQL の行レベルセキュリティで、`user_id` × `character_id` ごとに分離を強制する。
-- 18歳未満フラグが true のユーザーには、キャラクタ自身の恋愛的な表現を出力しない(コードで強制)。
+- 他のユーザー、および同じユーザーの他のペルソナの記憶が漏れることを許容しない。PostgreSQL の行レベルセキュリティで、`user_id` × `persona_id` ごとに分離を強制する。
+- 18歳未満フラグが true のユーザーには、ペルソナ自身の恋愛的な表現を出力しない(コードで強制)。
 - 安全に関わる制約は、検出器やLLMの判定に依存せず、コードで強制する。
 - クラウドAPIに送るデータは、保持・学習利用の設定を確認し、必要に応じて個人情報をマスクする。
 
@@ -337,7 +337,7 @@ v1.0のマイルストーンは、M0(クラウド基盤)に続いて、M1〜M5�
 | `src/mycompanion/telemetry.py` | 計測(Application Insights。段ごとの遅延・件数だけ。本文や ID は送らない) |
 | `src/mycompanion/account/` | 同意の記録、年齢フラグ、データの書き出し、アカウントの削除(サインイン情報の削除を含む)、応答の報告と評価 |
 | `src/mycompanion/safety/` | 入力・出力のスクリーニング(正規化、既知の攻撃パターン、漏洩・依存誘発・恋愛的な表現の検査) |
-| `src/mycompanion/state/` | 関係値と、感情状態(ユーザー、キャラクタ)の更新 |
+| `src/mycompanion/state/` | 関係値と、感情状態(ユーザー、ペルソナ)の更新 |
 | `src/mycompanion/persona/` | 性格タイプ、ペルソナ定義の解決・診断・検査(lint)、シミュレーション(`mock`)と標準シナリオ |
 | `personas/` | ペルソナ定義(YAML)。本体仕様書 付録C のサンプル4体 |
 | `src/mycompanion/llm/` | `LLMClient`(Azure OpenAI、模擬実装)とプロンプト |
@@ -351,6 +351,12 @@ v1.0のマイルストーンは、M0(クラウド基盤)に続いて、M1〜M5�
 
 ```bash
 uv sync
+```
+
+main への直接のプッシュを止める手元のフック(main へは文書を含めてすべてプルリクエスト。[branch-strategy.md](branch-strategy.md) の §4.1)を、クローンごとに1回だけ有効にします:
+
+```bash
+git config core.hooksPath .githooks
 ```
 
 自動テスト(Azure に接続しない):
@@ -390,26 +396,26 @@ uv run companion persona simulate sample_kamoku
 uv run companion persona simulate --sweep types
 ```
 
-会話(デバッグ表示つき。会話の中では、直前の応答の評価 `/rate <総合 1〜5> [キャラクタらしさ 自然さ 気持ちへの合い方] [メモ]`、報告 `/report` が使える):
+会話(デバッグ表示つき。会話の中では、直前の応答の評価 `/rate <総合 1〜5> [ペルソナらしさ 自然さ 気持ちへの合い方] [メモ]`、報告 `/report` が使える):
 
 ```bash
-uv run companion chat --character sample_kuchibeta --debug
+uv run companion chat --persona sample_kuchibeta --debug
 ```
 
 検証用の2段階で、下書きとフィルタ後を並べて表示:
 
 ```bash
-uv run companion chat --character sample_kuchibeta --debug --compose two_stage --filter both
+uv run companion chat --persona sample_kuchibeta --debug --compose two_stage --filter both
 ```
 
 記憶の確認と整理(会話の中では `/memory list`、`/memory forget <ID>`、`/emotion list` など。話題ごとの経過は `/memory topics`、`/memory topic show <ID>`、`/memory topic forget <ID>`):
 
 ```bash
-uv run companion memory status --character sample_kuchibeta
+uv run companion memory status --persona sample_kuchibeta
 ```
 
 ```bash
-uv run companion memory consolidate --character sample_kuchibeta
+uv run companion memory consolidate --persona sample_kuchibeta
 ```
 
 スケジューラ(無入力のセッションの終了、日次・月次整理)を1回だけ実行(プロセスの中で実行。クラウドでは毎時の定期ジョブが `cycle` を実行する):

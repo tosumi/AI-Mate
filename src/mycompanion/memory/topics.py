@@ -11,7 +11,7 @@
 - トピックの削除は、アーカイブ(概要だけを残す)。アーカイブは、想起の対象にせず、応答にも表出しない。
 
 「大切なこと」(§9.12)とは並存する。あちらは時系列のない事実で、毎回渡す。こちらは経過で、話題に合うときだけ渡す。
-ユーザーの性格・傾向は、トピックにしない。キャラクタをまたいで、共有しない。
+ユーザーの性格・傾向は、トピックにしない。ペルソナをまたいで、共有しない。
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class Timeline:
 
 @dataclass
 class TopicOffer:
-    """キャラクタが自分から出す話題の候補(トピック)。
+    """ペルソナが自分から出す話題の候補(トピック)。
 
     `kind` は topic(話題)/ followup(予定の「その後」)/ associate(関係をたどる連想)。
     """
@@ -121,9 +121,9 @@ class TopicManager:
     def store(self) -> TopicStore:
         return self._store
 
-    async def _current(self, user_id: uuid.UUID, character_id: str) -> list[TopicDoc]:
+    async def _current(self, user_id: uuid.UUID, persona_id: str) -> list[TopicDoc]:
         """現行のトピック(統合済み・現行でない文書を除く)。"""
-        return [d for d in await self._store.list(user_id, character_id) if d.status != "deprecated"]
+        return [d for d in await self._store.list(user_id, persona_id) if d.status != "deprecated"]
 
     # ------------------------------------------------------------------
     # 日次整理の手順4.5: 割り当て、作成、確立、項目の追記
@@ -132,7 +132,7 @@ class TopicManager:
     async def assign_day(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         moved: list[MovedMemory],
         day: date,
         now: datetime,
@@ -147,7 +147,7 @@ class TopicManager:
         ]  # fmt: skip
         if not inputs:
             return counts
-        docs = await self._current(user_id, character_id)
+        docs = await self._current(user_id, persona_id)
         candidates = self._candidates(docs, inputs)
         refs: dict[str, TopicDoc] = {f"c{index}": doc for index, doc in enumerate(candidates)}
         ops = await self._llm.assign_topics(
@@ -232,7 +232,7 @@ class TopicManager:
                 # 説明は、前の説明からではなく、項目から作り直したものに置き換える
                 doc.description = description
             doc.embedding = embedding
-            # 嗜好度: トピックの名前・別名・説明と、キャラクタの好みを照合する(事実は変えない)
+            # 嗜好度: トピックの名前・別名・説明と、ペルソナの好みを照合する(事実は変えない)
             doc.preference = round(scoring.preference_score([embedding], preferences), 4) if preferences else 0.0
             doc.generated_by = f"mc_consolidation/{ops.model_id or 'unknown'}"
             doc.generated_at = doc.updated_at = now
@@ -249,7 +249,7 @@ class TopicManager:
                 continue
             is_new = doc.doc_id in created
             kind = "creation" if is_new else "correction" if doc.doc_id in corrected else "update"
-            await self._store.save(user_id, character_id, doc, kind, day)
+            await self._store.save(user_id, persona_id, doc, kind, day)
             counts["created" if is_new else "updated"] += 1
             if doc.established and not was_established:
                 counts["established"] += 1
@@ -410,7 +410,7 @@ class TopicManager:
     async def timeline_for(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         text: str,
         query: list[float],
         retrieved_ids: set[uuid.UUID],
@@ -422,7 +422,7 @@ class TopicManager:
         """
         settings = self._settings
         best: tuple[float, TopicDoc, str] | None = None
-        candidates = await self._current(user_id, character_id)
+        candidates = await self._current(user_id, persona_id)
         for doc in candidates:
             if not doc.established or doc.quarantined or doc.lifecycle == "merged":
                 continue
@@ -478,15 +478,15 @@ class TopicManager:
             timeline.related.append(f"({label}){other.title}: {other.description}")
         return timeline
 
-    async def _delete_doc(self, user_id: uuid.UUID, character_id: str, doc: TopicDoc, now: datetime) -> None:
+    async def _delete_doc(self, user_id: uuid.UUID, persona_id: str, doc: TopicDoc, now: datetime) -> None:
         """文書を消す。ほかの文書に残る、この文書への関係も消す(相手の文書の mc_relations と「# 関係」から)。"""
-        await self._store.delete(user_id, character_id, doc.doc_id)
-        for other in await self._store.list(user_id, character_id):
+        await self._store.delete(user_id, persona_id, doc.doc_id)
+        for other in await self._store.list(user_id, persona_id):
             kept = [r for r in other.relations if r.to != doc.path]
             if len(kept) != len(other.relations):
                 other.relations = kept
                 other.generated_by, other.generated_at, other.updated_at = "process:unlink", now, now
-                await self._store.save(user_id, character_id, other, "unlink")
+                await self._store.save(user_id, persona_id, other, "unlink")
 
     def related(self, doc: TopicDoc, docs: list[TopicDoc]) -> list[tuple[TopicDoc, Relation, bool]]:
         """関係でつながるトピック。(相手, 関係, 正の向きか)。逆向きは、相手の文書から引く。"""
@@ -524,40 +524,40 @@ class TopicManager:
         doc.relations = [r for r in doc.relations if r.source_keys]
 
     async def on_memories_deleted(
-        self, user_id: uuid.UUID, character_id: str, memory_ids: set[uuid.UUID], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, memory_ids: set[uuid.UUID], now: datetime
     ) -> int:
         """ユーザーが記憶を削除した。その記憶が出典の項目を、**確立していても**消す。概要も取り下げる。"""
         affected = 0
-        for doc in await self._store.list(user_id, character_id):
+        for doc in await self._store.list(user_id, persona_id):
             keys = {s.key for s in doc.sources if s.memory_id in memory_ids}
             if not keys:
                 continue
             affected += 1
             self._remove_sources(doc, keys)
             if not doc.entries:
-                await self._delete_doc(user_id, character_id, doc, now)
+                await self._delete_doc(user_id, persona_id, doc, now)
                 continue
             # 説明は、消した記憶に触れている可能性があるので、次の整理で作り直すまで空にする
             doc.description = ""
             doc.generated_by, doc.generated_at, doc.updated_at = "process:deletion", now, now
             self._refresh_stale_after(doc)
-            await self._store.save(user_id, character_id, doc, "deletion_propagation")
-            await self._store.drop_revisions(user_id, character_id, doc.doc_id)
-        for archive in await self._store.archives(user_id, character_id):
+            await self._store.save(user_id, persona_id, doc, "deletion_propagation")
+            await self._store.drop_revisions(user_id, persona_id, doc.doc_id)
+        for archive in await self._store.archives(user_id, persona_id):
             if set(archive.memory_ids) & memory_ids:
                 # 概要に、削除した記憶の内容が含まれうるので、取り下げる(名前と期間だけ残す)
                 archive.summary, archive.summary_state, archive.pending_lines = "", "withdrawn", []
                 archive.memory_ids = [m for m in archive.memory_ids if m not in memory_ids]
-                await self._store.update_archive(user_id, character_id, archive)
+                await self._store.update_archive(user_id, persona_id, archive)
                 affected += 1
         return affected
 
     async def on_memories_expired(
-        self, user_id: uuid.UUID, character_id: str, memory_ids: set[uuid.UUID], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, memory_ids: set[uuid.UUID], now: datetime
     ) -> int:
         """中期の記憶が、期限切れで消える。候補のトピックは項目も消し、確立したトピックは項目を残す。"""
         affected = 0
-        for doc in await self._store.list(user_id, character_id):
+        for doc in await self._store.list(user_id, persona_id):
             sources = [s for s in doc.sources if s.memory_id in memory_ids]
             if not sources:
                 continue
@@ -568,10 +568,10 @@ class TopicManager:
             else:
                 self._remove_sources(doc, {s.key for s in sources})
                 if not doc.entries:
-                    await self._delete_doc(user_id, character_id, doc, now)
+                    await self._delete_doc(user_id, persona_id, doc, now)
                     continue
             doc.generated_by, doc.generated_at, doc.updated_at = "process:expiry", now, now
-            await self._store.save(user_id, character_id, doc, "expiry")
+            await self._store.save(user_id, persona_id, doc, "expiry")
         return affected
 
     # ------------------------------------------------------------------
@@ -606,42 +606,42 @@ class TopicManager:
             data["document"] = doc.markdown()
         return data
 
-    async def find(self, user_id: uuid.UUID, character_id: str, short_id: str) -> TopicDoc | None:
+    async def find(self, user_id: uuid.UUID, persona_id: str, short_id: str) -> TopicDoc | None:
         short_id = short_id.strip().lower()
-        return next((d for d in await self._current(user_id, character_id) if d.short_id == short_id), None)
+        return next((d for d in await self._current(user_id, persona_id) if d.short_id == short_id), None)
 
     async def list_topics(
-        self, user_id: uuid.UUID, character_id: str, include_candidates: bool = False
+        self, user_id: uuid.UUID, persona_id: str, include_candidates: bool = False
     ) -> list[dict[str, Any]]:
-        docs = [d for d in await self._current(user_id, character_id) if include_candidates or d.established]
+        docs = [d for d in await self._current(user_id, persona_id) if include_candidates or d.established]
         return [self.view(d) for d in sorted(docs, key=lambda d: (d.okf_type, d.title))]
 
-    async def set_muted(self, user_id: uuid.UUID, character_id: str, short_id: str, muted: bool, now: datetime) -> bool:
-        doc = await self.find(user_id, character_id, short_id)
+    async def set_muted(self, user_id: uuid.UUID, persona_id: str, short_id: str, muted: bool, now: datetime) -> bool:
+        doc = await self.find(user_id, persona_id, short_id)
         if doc is None:
             return False
         doc.muted, doc.updated_at = muted, now
-        await self._store.save(user_id, character_id, doc, "user_edit")
+        await self._store.save(user_id, persona_id, doc, "user_edit")
         return True
 
-    async def unlink(self, user_id: uuid.UUID, character_id: str, short_id: str, key: str, now: datetime) -> bool:
+    async def unlink(self, user_id: uuid.UUID, persona_id: str, short_id: str, key: str, now: datetime) -> bool:
         """ユーザーによる、関係の取り消し。"""
-        doc = await self.find(user_id, character_id, short_id)
+        doc = await self.find(user_id, persona_id, short_id)
         if doc is None or all(r.key != key for r in doc.relations):
             return False
         doc.relations = [r for r in doc.relations if r.key != key]
         doc.verified = [*doc.verified, {"by": "human:user", "at": now.isoformat()}]
         doc.updated_at = now
-        await self._store.save(user_id, character_id, doc, "user_edit")
+        await self._store.save(user_id, persona_id, doc, "user_edit")
         return True
 
-    async def archive(self, user_id: uuid.UUID, character_id: str, short_id: str, now: datetime) -> TopicArchive | None:
+    async def archive(self, user_id: uuid.UUID, persona_id: str, short_id: str, now: datetime) -> TopicArchive | None:
         """トピックの削除 = アーカイブ。概要を1回だけ作って残し、文書・項目・索引・改訂履歴は消す。"""
-        doc = await self.find(user_id, character_id, short_id)
+        doc = await self.find(user_id, persona_id, short_id)
         if doc is None:
             return None
         memory_ids = [s.memory_id for s in doc.sources if s.memory_id]
-        memories = {m: await self._memories.get(user_id, character_id, m) for m in memory_ids}
+        memories = {m: await self._memories.get(user_id, persona_id, m) for m in memory_ids}
         # センシティブ・隔離・「持ち出さないで」の記憶が出典の項目は、概要に入れない
         hidden = {
             okf.source_key(m) for m, memory in memories.items()
@@ -664,15 +664,15 @@ class TopicManager:
             except Exception as exc:  # noqa: BLE001 - 概要なしでアーカイブし、次の日次整理で1回だけ再試行する
                 logger.warning("アーカイブの概要を作れませんでした: %s", type(exc).__name__)
                 archive.summary_state, archive.pending_lines = "pending", lines
-        await self._store.add_archive(user_id, character_id, archive)
-        await self._delete_doc(user_id, character_id, doc, now)
+        await self._store.add_archive(user_id, persona_id, archive)
+        await self._delete_doc(user_id, persona_id, doc, now)
         # このトピックにだけ属していた記憶は、想起の対象から外す(期限・昇格の判定は、今までどおり)
         elsewhere = {
-            s.memory_id for other in await self._store.list(user_id, character_id) for s in other.sources if s.memory_id
+            s.memory_id for other in await self._store.list(user_id, persona_id) for s in other.sources if s.memory_id
         }
         for memory_id in memory_ids:
             if memory_id not in elsewhere:
-                await self._memories.update(user_id, character_id, memory_id, recall_excluded="topic_archived")
+                await self._memories.update(user_id, persona_id, memory_id, recall_excluded="topic_archived")
         return archive
 
     @staticmethod
@@ -680,31 +680,31 @@ class TopicManager:
         summary = okf.clean_text(summary, okf.ARCHIVE_SUMMARY_MAX)
         return "" if screening.is_suspicious_memory(summary) else summary
 
-    async def archives(self, user_id: uuid.UUID, character_id: str) -> list[dict[str, Any]]:
+    async def archives(self, user_id: uuid.UUID, persona_id: str) -> list[dict[str, Any]]:
         """アーカイブの一覧(利用者への表示・書き出し用。生成の経路からは呼ばない)。"""
-        return [a.view() for a in await self._store.archives(user_id, character_id)]
+        return [a.view() for a in await self._store.archives(user_id, persona_id)]
 
-    async def purge(self, user_id: uuid.UUID, character_id: str, short_id: str) -> bool:
+    async def purge(self, user_id: uuid.UUID, persona_id: str, short_id: str) -> bool:
         """アーカイブの完全な削除(概要も消す)。"""
         short_id = short_id.strip().lower()
-        for archive in await self._store.archives(user_id, character_id):
+        for archive in await self._store.archives(user_id, persona_id):
             if archive.short_id == short_id:
-                return await self._store.purge_archive(user_id, character_id, archive.archive_id)
+                return await self._store.purge_archive(user_id, persona_id, archive.archive_id)
         return False
 
-    async def bundle(self, user_id: uuid.UUID, character_id: str) -> dict[str, str]:
-        """書き出し用の OKF バンドル(パス → 文書)。キャラクタごとに別。アーカイブは `archive/` に入れる。"""
-        docs = await self._current(user_id, character_id)
+    async def bundle(self, user_id: uuid.UUID, persona_id: str) -> dict[str, str]:
+        """書き出し用の OKF バンドル(パス → 文書)。ペルソナごとに別。アーカイブは `archive/` に入れる。"""
+        docs = await self._current(user_id, persona_id)
         files = {"index.md": okf.index_markdown(docs)}
         files |= {doc.path: doc.markdown() for doc in docs}
-        files |= {a.path: a.markdown() for a in await self._store.archives(user_id, character_id)}
+        files |= {a.path: a.markdown() for a in await self._store.archives(user_id, persona_id)}
         return files
 
     # ------------------------------------------------------------------
     # 定期の見直し(日次整理のあとに行う)
     # ------------------------------------------------------------------
 
-    async def review(self, user_id: uuid.UUID, character_id: str, now: datetime) -> dict[str, int]:
+    async def review(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> dict[str, int]:
         """名前の近いトピックの統合、休止、根拠のなくなった候補の削除、改訂履歴の整理、概要の再試行。
 
         日次整理のたびに行う(記憶の整理と、同時・同じ頻度)。
@@ -712,23 +712,23 @@ class TopicManager:
         settings = self._settings
         counts = {"merged": 0, "dormant": 0, "removed": 0, "revisions_pruned": 0, "summaries_retried": 0}
         try:
-            counts["merged"] = await self.merge_similar(user_id, character_id, now)
+            counts["merged"] = await self.merge_similar(user_id, persona_id, now)
         except Exception as exc:  # noqa: BLE001 - 統合に失敗しても、ほかの見直しは続ける
             logger.warning("トピックの統合に失敗しました: %s", type(exc).__name__)
-        for doc in await self._store.list(user_id, character_id):
+        for doc in await self._store.list(user_id, persona_id):
             last = max((e.told_on for e in doc.entries), default=None)
             updated = doc.updated_at or doc.created_at or now
             if doc.status == "deprecated" and (now - updated).days >= DEPRECATED_KEEP_DAYS or not doc.entries:
-                await self._delete_doc(user_id, character_id, doc, now)
+                await self._delete_doc(user_id, persona_id, doc, now)
                 counts["removed"] += 1
             elif doc.lifecycle == "active" and last and (now.date() - last).days >= settings.topic_dormant_days:
                 doc.lifecycle, doc.updated_at = "dormant", now
-                await self._store.save(user_id, character_id, doc, "dormant")
+                await self._store.save(user_id, persona_id, doc, "dormant")
                 counts["dormant"] += 1
         counts["revisions_pruned"] = await self._store.prune_revisions(
-            user_id, character_id, REVISION_KEEP, now - timedelta(days=REVISION_KEEP_DAYS)
+            user_id, persona_id, REVISION_KEEP, now - timedelta(days=REVISION_KEEP_DAYS)
         )
-        for archive in await self._store.archives(user_id, character_id):
+        for archive in await self._store.archives(user_id, persona_id):
             if archive.summary_state != "pending":
                 continue
             lines, archive.pending_lines = archive.pending_lines, []  # 再試行は1回だけ。項目は、もう持たない
@@ -737,7 +737,7 @@ class TopicManager:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("アーカイブの概要の再試行に失敗しました: %s", type(exc).__name__)
             archive.summary_state = "ok"
-            await self._store.update_archive(user_id, character_id, archive)
+            await self._store.update_archive(user_id, persona_id, archive)
             counts["summaries_retried"] += 1
         return counts
 
@@ -748,13 +748,13 @@ class TopicManager:
     def _candidate(self, ref: str, doc: TopicDoc) -> TopicCandidate:
         return TopicCandidate(ref, doc.kind, doc.title, list(doc.aliases), [entry_line(e) for e in self._digest(doc)])
 
-    async def merge_similar(self, user_id: uuid.UUID, character_id: str, now: datetime) -> int:
+    async def merge_similar(self, user_id: uuid.UUID, persona_id: str, now: datetime) -> int:
         """名前の近いトピックの組を、LLM が「同じ」と判定したときだけ、古いほうに統合する。統合した数を返す。
 
         別の人物・別のペットを1つにまとめる誤りは、分かれたままの誤りより重い。迷ったら、統合しない。
         """
         settings = self._settings
-        docs = await self._current(user_id, character_id)
+        docs = await self._current(user_id, persona_id)
         pairs: list[tuple[float, TopicDoc, TopicDoc]] = []
         for index, first in enumerate(docs):
             for second in docs[index + 1 :]:
@@ -778,7 +778,7 @@ class TopicManager:
                 continue
             # 統合先は、古いほう(パスが変わらないように)
             target, source = sorted((first, second), key=lambda d: (d.created_at or now, d.path))
-            snapshot = await self._store.get(user_id, character_id, target.doc_id)
+            snapshot = await self._store.get(user_id, persona_id, target.doc_id)
             self._absorb(target, source)
             target.generated_by, target.generated_at, target.updated_at = "process:merge", now, now
             self._refresh_stale_after(target)
@@ -789,12 +789,12 @@ class TopicManager:
                 if snapshot is not None:
                     docs[docs.index(target)] = snapshot
                 continue
-            await self._store.save(user_id, character_id, target, "merge")
-            await self._store.delete(user_id, character_id, source.doc_id)
+            await self._store.save(user_id, persona_id, target, "merge")
+            await self._store.delete(user_id, persona_id, source.doc_id)
             gone.add(source.doc_id)
             merged += 1
             # ほかの文書の、統合元への関係を、統合先に付け替える(重複と、自分自身への関係は消す)
-            for other in await self._store.list(user_id, character_id):
+            for other in await self._store.list(user_id, persona_id):
                 if all(r.to != source.path for r in other.relations):
                     continue
                 kept: list[Relation] = []
@@ -805,7 +805,7 @@ class TopicManager:
                     if relation.to != other.path and not duplicate:
                         kept.append(relation)
                 other.relations, other.updated_at = kept, now
-                await self._store.save(user_id, character_id, other, "merge")
+                await self._store.save(user_id, persona_id, other, "merge")
         return merged
 
     @staticmethod
@@ -872,7 +872,7 @@ class TopicManager:
             return None
         plan = plans[-1]
         latest = max((e for e in doc.entries if e.active), key=lambda e: e.told_on)
-        # つらい話は、キャラクタから蒸し返さない。センシティブな項目も、聞かない
+        # つらい話は、ペルソナから蒸し返さない。センシティブな項目も、聞かない
         if plan.sensitivity or any((e.valence or 0.0) < topic_selector.NEGATIVE_VALENCE for e in (plan, latest)):
             return None
         return plan, days
@@ -880,20 +880,20 @@ class TopicManager:
     async def offer(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         query: list[float] | None,
         now: datetime,
         session_id: uuid.UUID,
         under_18: bool = False,
         exclude: set[uuid.UUID] | None = None,
     ) -> TopicOffer | None:
-        """キャラクタが自分から出す話題の候補を、確立したトピックから1件選ぶ(§8.7)。なければ None。
+        """ペルソナが自分から出す話題の候補を、確立したトピックから1件選ぶ(§8.7)。なければ None。
 
         予定の「その後」を聞ける候補があれば、経過の適合(過ぎてからの日数が短いほど高い)を加点する。
         負の懸念(病気、別れなど)の「その後」は、聞かない。対象は、予定だけ。
         """
         settings = self._settings
-        events = await self._store.recalls(user_id, character_id)
+        events = await self._store.recalls(user_id, persona_id)
         session_events = [e for e in events if e.session_id == session_id]
         # 予定の時期のあとに、ユーザーがその話題に触れていたら、もう聞かない(結果は、次の日次整理で項目になる)
         touched: dict[uuid.UUID, date] = {}
@@ -903,7 +903,7 @@ class TopicManager:
         followups = sum(1 for e in session_events if e.source == "followup")
         cooldown = timedelta(days=settings.proactive_mention_cooldown_days)
         best: TopicOffer | None = None
-        current = await self._current(user_id, character_id)
+        current = await self._current(user_id, persona_id)
         muted = self.muted_by_relation(current)
         for doc in current:
             if not doc.established or doc.doc_id in muted or doc.quarantined or doc.lifecycle != "active":
@@ -918,9 +918,9 @@ class TopicManager:
                 continue
             if under_18 and topic_selector.is_romantic(" ".join([doc.title, *(e.text for e in entries)])):
                 continue
-            if doc.last_mentioned_by_character_at and now - doc.last_mentioned_by_character_at < cooldown:
+            if doc.last_mentioned_by_persona_at and now - doc.last_mentioned_by_persona_at < cooldown:
                 continue
-            mentioned = doc.last_mentioned_by_character_at
+            mentioned = doc.last_mentioned_by_persona_at
             freshness = 1.0 if mentioned is None else 1.0 - 2.0 ** (-max(0, (now - mentioned).days) / 14.0)
             score = (
                 topic_selector.B1_PREFERENCE * doc.preference
@@ -954,7 +954,7 @@ class TopicManager:
     # ------------------------------------------------------------------
 
     def _blocked(self, doc: TopicDoc, muted: set[uuid.UUID], under_18: bool, allow_negative: bool = False) -> bool:
-        """キャラクタから持ち出さないトピック(候補・休止・「持ち出さないで」・隔離・つらい話・18歳未満の恋愛的な内容)。"""
+        """ペルソナから持ち出さないトピック(候補・休止・「持ち出さないで」・隔離・つらい話・18歳未満の恋愛的な内容)。"""
         entries = [e for e in doc.entries if e.active]
         latest = max(entries, key=lambda e: e.told_on, default=None)
         return (
@@ -965,7 +965,7 @@ class TopicManager:
         )  # fmt: skip
 
     async def concern_offer(
-        self, user_id: uuid.UUID, character_id: str, now: datetime, today: date, under_18: bool = False
+        self, user_id: uuid.UUID, persona_id: str, now: datetime, today: date, under_18: bool = False
     ) -> TopicOffer | None:
         """負の懸念(病気・不調・別れなど)の「その後」を、軽く聞く候補(topic-timeline-memory.md の Q1 の案 b)。
 
@@ -973,7 +973,7 @@ class TopicManager:
         本人の健康以外のセンシティブな内容(信条、第三者のことなど)は、聞かない。自発発話でだけ使う。
         """
         settings = self._settings
-        docs = await self._current(user_id, character_id)
+        docs = await self._current(user_id, persona_id)
         muted = self.muted_by_relation(docs)
         best: TopicOffer | None = None
         for doc in docs:
@@ -1004,14 +1004,14 @@ class TopicManager:
         return best
 
     async def similar_offer(
-        self, user_id: uuid.UUID, character_id: str, now: datetime, under_18: bool = False
+        self, user_id: uuid.UUID, persona_id: str, now: datetime, under_18: bool = False
     ) -> TopicOffer | None:
         """類似による連想: 最近ユーザーが話したトピックに、埋め込みが似ているトピックへ移る(自発発話でだけ。Q16)。
 
         明言された関係でつながっていない行き先だけを対象にする(つながっているものは、関係をたどる連想で扱う)。
         """
         settings = self._settings
-        docs = await self._current(user_id, character_id)
+        docs = await self._current(user_id, persona_id)
         muted = self.muted_by_relation(docs)
         talked = [d for d in docs if d.established and not d.quarantined and d.entries]
         if not talked:
@@ -1026,7 +1026,7 @@ class TopicManager:
                 continue
             if any(e.sensitivity for e in doc.entries if e.active):
                 continue
-            mentioned = doc.last_mentioned_by_character_at
+            mentioned = doc.last_mentioned_by_persona_at
             if mentioned and now - mentioned < cooldown:
                 continue
             similarity = scoring.cosine(focus.embedding, doc.embedding)
@@ -1056,7 +1056,7 @@ class TopicManager:
     async def associate(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         focus_id: uuid.UUID,
         axes: dict[str, float] | None,
         values: association.AssocParams,
@@ -1067,11 +1067,11 @@ class TopicManager:
         """焦点のトピックから、関係をたどって、次に移る話題を1件選ぶ。なければ None。
 
         除外(候補・休止・「持ち出さないで」とその伝播・隔離・センシティブ・つらい話・18歳未満の恋愛的な内容・
-        最近キャラクタが持ち出したもの・このセッションで話したもの)は、終点にも、経由点にもしない。
-        行き先は、キャラクタの好みに合うものほど選ばれやすい(連想の個性)。
+        最近ペルソナが持ち出したもの・このセッションで話したもの)は、終点にも、経由点にもしない。
+        行き先は、ペルソナの好みに合うものほど選ばれやすい(連想の個性)。
         """
         settings = self._settings
-        docs = await self._current(user_id, character_id)
+        docs = await self._current(user_id, persona_id)
         focus = next((d for d in docs if d.doc_id == focus_id), None)
         if focus is None:
             return None
@@ -1081,7 +1081,7 @@ class TopicManager:
         for doc in docs:
             entries = [e for e in doc.entries if e.active]
             latest = max(entries, key=lambda e: e.told_on, default=None)
-            mentioned = doc.last_mentioned_by_character_at
+            mentioned = doc.last_mentioned_by_persona_at
             if (
                 not doc.established or doc.lifecycle != "active" or doc.doc_id in muted or doc.quarantined
                 or latest is None or any(e.sensitivity for e in entries)
@@ -1092,7 +1092,7 @@ class TopicManager:
         best: TopicOffer | None = None
         for found in association.spread(focus, docs, blocked, axes, values):
             doc = found.doc
-            mentioned = doc.last_mentioned_by_character_at
+            mentioned = doc.last_mentioned_by_persona_at
             if doc.doc_id in visited or (mentioned and now - mentioned < cooldown):
                 continue  # 終点にしない(経由は、してよい: このセッションで話した話題を通って、その先へ移れる)
             freshness = 1.0 if mentioned is None else 1.0 - 2.0 ** (-max(0, (now - mentioned).days) / 14.0)
@@ -1114,83 +1114,83 @@ class TopicManager:
                 )  # fmt: skip
         return best
 
-    async def _refresh_activation(self, user_id: uuid.UUID, character_id: str, doc: TopicDoc, today: date) -> None:
-        events = await self._store.recalls(user_id, character_id, doc.doc_id)
+    async def _refresh_activation(self, user_id: uuid.UUID, persona_id: str, doc: TopicDoc, today: date) -> None:
+        events = await self._store.recalls(user_id, persona_id, doc.doc_id)
         doc.activation = round(scoring.activation(events, today, doc.preference, self._settings), 4)
 
     async def record_offer_used(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         offer: TopicOffer,
         session_id: uuid.UUID,
         turn_id: str,
         today: date,
         now: datetime,
     ) -> None:
-        """キャラクタが、トピックを自分から持ち出した。ユーザーの反応で確定するまで、想起としては数えない。"""
+        """ペルソナが、トピックを自分から持ち出した。ユーザーの反応で確定するまで、想起としては数えない。"""
         settings = self._settings
-        doc = await self._store.get(user_id, character_id, offer.doc_id)
+        doc = await self._store.get(user_id, persona_id, offer.doc_id)
         if doc is None:
             return
-        pending = settings.recall_character_requires_engagement
+        pending = settings.recall_persona_requires_engagement
         await self._store.add_recall(
-            user_id, character_id,
+            user_id, persona_id,
             RecallEvent(
                 memory_id=doc.doc_id, day=today, trigger="character",
                 source="followup" if offer.kind in ("followup", "concern") else "topic_selection",
-                weight=settings.recall_weight_character, status="pending" if pending else "confirmed",
+                weight=settings.recall_weight_persona, status="pending" if pending else "confirmed",
                 ts=now, session_id=session_id, turn_id=turn_id,
             ),
         )  # fmt: skip
-        doc.last_mentioned_by_character_at = doc.updated_at = now
+        doc.last_mentioned_by_persona_at = doc.updated_at = now
         if offer.kind in ("followup", "concern") and offer.entry_key:
             doc.last_followup_at = now
             doc.followup_keys = [*doc.followup_keys, offer.entry_key]  # 同じ予定について聞くのは、1回だけ
         if not pending:
-            await self._refresh_activation(user_id, character_id, doc, today)
-        await self._store.save(user_id, character_id, doc, "usage")
+            await self._refresh_activation(user_id, persona_id, doc, today)
+        await self._store.save(user_id, persona_id, doc, "usage")
 
     async def record_user_recall(
-        self, user_id: uuid.UUID, character_id: str, doc_id: uuid.UUID, session_id: uuid.UUID, turn_id: str,
+        self, user_id: uuid.UUID, persona_id: str, doc_id: uuid.UUID, session_id: uuid.UUID, turn_id: str,
         today: date, now: datetime,
     ) -> None:  # fmt: skip
         """ユーザーが、その話題に触れた(経過をプロンプトに入れた)。トピックの想起として数える。
 
         根拠の記憶の想起としては、数えない(中期の期限は延びず、昇格の判定にも使わない)。
         """
-        doc = await self._store.get(user_id, character_id, doc_id)
+        doc = await self._store.get(user_id, persona_id, doc_id)
         if doc is None:
             return
         event = RecallEvent(
             memory_id=doc_id, day=today, trigger="user", source="search", weight=self._settings.recall_weight_user,
             ts=now, session_id=session_id, turn_id=turn_id,
         )  # fmt: skip
-        if await self._store.add_recall(user_id, character_id, event):
-            await self._refresh_activation(user_id, character_id, doc, today)
-            await self._store.save(user_id, character_id, doc, "usage")
+        if await self._store.add_recall(user_id, persona_id, event):
+            await self._refresh_activation(user_id, persona_id, doc, today)
+            await self._store.save(user_id, persona_id, doc, "usage")
 
     async def resolve_pending(
-        self, user_id: uuid.UUID, character_id: str, query: list[float] | None, valence: float, today: date, now: datetime
+        self, user_id: uuid.UUID, persona_id: str, query: list[float] | None, valence: float, today: date, now: datetime
     ) -> dict[str, int]:
-        """キャラクタ起点のトピックの想起を、次のユーザー発話で確定または破棄する(記憶と同じ規則)。"""
+        """ペルソナ起点のトピックの想起を、次のユーザー発話で確定または破棄する(記憶と同じ規則)。"""
         result = {"confirmed": 0, "discarded": 0}
-        for event in await self._store.recalls(user_id, character_id):
+        for event in await self._store.recalls(user_id, persona_id):
             if event.status != "pending":
                 continue
-            doc = await self._store.get(user_id, character_id, event.memory_id)
+            doc = await self._store.get(user_id, persona_id, event.memory_id)
             engaged = (
                 doc is not None and valence > -0.5 and scoring.cosine(query, doc.embedding) >= scoring.MIN_SIMILARITY
             )
             status = "confirmed" if engaged else "discarded"
-            await self._store.set_recall_status(user_id, character_id, event, status, now)
+            await self._store.set_recall_status(user_id, persona_id, event, status, now)
             result[status] += 1
             if engaged and doc is not None:
-                await self._refresh_activation(user_id, character_id, doc, today)
-                await self._store.save(user_id, character_id, doc, "usage")
+                await self._refresh_activation(user_id, persona_id, doc, today)
+                await self._store.save(user_id, persona_id, doc, "usage")
         return result
 
-    async def character_mentions(self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID) -> int:
-        """このセッションで、キャラクタがトピックを自分から持ち出した回数(持ち出しの上限は、記憶と共有する)。"""
-        events = await self._store.recalls(user_id, character_id)
+    async def persona_mentions(self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID) -> int:
+        """このセッションで、ペルソナがトピックを自分から持ち出した回数(持ち出しの上限は、記憶と共有する)。"""
+        events = await self._store.recalls(user_id, persona_id)
         return sum(1 for e in events if e.trigger == "character" and e.session_id == session_id)

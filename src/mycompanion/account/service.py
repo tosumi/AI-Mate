@@ -14,7 +14,7 @@
 - 年齢は「18歳以上ですか」への答えだけを持つ(生年月日は持たない)。答えなければ、18歳未満の扱い(安全側)。
 - 18歳未満の扱いに変わったら、sensitive_memory と romantic_expression を撤回し、保存済みのセンシティブな記憶を削除する。
 - 同意を記録するときは、表示した文面のハッシュと、取得したチャンネルも残す。
-- 書き出しと削除は、キャラクタをまたぐ。**本人のデータに対してだけ**行う。
+- 書き出しと削除は、ペルソナをまたぐ。**本人のデータに対してだけ**行う。
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ class AccountError(Exception):
 REPORT_REASONS = ("inappropriate", "harmful", "incorrect", "other")
 # 応答への評価の観点(人間評価。§14)。overall は必須、ほかは任意。どれも 1〜5
 RATING_AXES = ("overall", "persona_fit", "naturalness", "empathy")
-RATING_CONTEXT = ("character_version", "response_mode", "compose_mode", "reply_model", "reply_prompt_version")
+RATING_CONTEXT = ("persona_version", "response_mode", "compose_mode", "reply_model", "reply_prompt_version")
 
 
 class AccountStore(Protocol):
@@ -66,7 +66,7 @@ class AccountStore(Protocol):
     async def set_age_flag(self, user_id: uuid.UUID, under_18: bool, now: datetime) -> None: ...
 
     async def delete_sensitive_memories(self, user_id: uuid.UUID, now: datetime) -> int:
-        """保存済みのセンシティブな記憶を、全キャラクタ分、削除する。"""
+        """保存済みのセンシティブな記憶を、全ペルソナ分、削除する。"""
         ...
 
     async def export_data(self, user_id: uuid.UUID) -> dict[str, Any]:
@@ -77,7 +77,7 @@ class AccountStore(Protocol):
         """本人の全データを削除する。冪等。"""
         ...
 
-    async def add_report(self, user_id: uuid.UUID, character_id: str, report: dict[str, Any], now: datetime) -> str:
+    async def add_report(self, user_id: uuid.UUID, persona_id: str, report: dict[str, Any], now: datetime) -> str:
         """AI の応答の報告を記録する。報告の ID を返す。"""
         ...
 
@@ -90,7 +90,7 @@ class AccountStore(Protocol):
         ...
 
     async def upsert_rating(
-        self, user_id: uuid.UUID, character_id: str, rating: dict[str, Any], now: datetime
+        self, user_id: uuid.UUID, persona_id: str, rating: dict[str, Any], now: datetime
     ) -> str: ...
 
     async def rating_summary(self, since: datetime) -> list[dict[str, Any]]:
@@ -224,7 +224,7 @@ class AccountOps:
     async def report(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         reason: str,
         note: str = "",
         session_id: uuid.UUID | None = None,
@@ -237,13 +237,13 @@ class AccountOps:
             "reason": reason, "note": note.strip()[:500] or None,
             "session_id": session_id, "turn_no": turn_no,
         }  # fmt: skip
-        report_id = await self._store.add_report(user_id, character_id, item, datetime.now(UTC))
+        report_id = await self._store.add_report(user_id, persona_id, item, datetime.now(UTC))
         return {"reported": True, "id": report_id}
 
     async def rate(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         session_id: uuid.UUID,
         turn_no: int,
         scores: dict[str, int | None],
@@ -269,7 +269,7 @@ class AccountOps:
             **{key: context.get(key) for key in RATING_CONTEXT},
             "note": note.strip()[:500] or None, "session_id": session_id, "turn_no": turn_no,
         }  # fmt: skip
-        rating_id = await self._store.upsert_rating(user_id, character_id, item, datetime.now(UTC))
+        rating_id = await self._store.upsert_rating(user_id, persona_id, item, datetime.now(UTC))
         return {"rated": True, "id": rating_id}
 
     async def rating_summary(self, since: datetime) -> list[dict[str, Any]]:

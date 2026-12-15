@@ -14,17 +14,17 @@ SESSION = uuid.uuid4()
 
 
 def test_job_round_trip_carries_only_ids():
-    job = Job("consolidate_daily", user_id=USER_A, character_id="char_1", timezone="Asia/Tokyo", day="2026-11-13")
+    job = Job("consolidate_daily", user_id=USER_A, persona_id="char_1", timezone="Asia/Tokyo", day="2026-11-13")
     assert Job.from_json(job.to_json()) == job
     assert job.queue_session == str(USER_A)
-    assert set(__import__("json").loads(job.to_json())) == {"v", "kind", "user_id", "character_id", "timezone", "day"}
+    assert set(__import__("json").loads(job.to_json())) == {"v", "kind", "user_id", "persona_id", "timezone", "day"}
     assert Job("purge_audit_logs").queue_session == "system"
 
 
 @pytest.mark.parametrize(
     "text",
     ['{"v":1,"kind":"rm -rf"}', '{"v":2,"kind":"ping"}', '{"v":1,"kind":"close_session","user_id":"x"}', "not json",
-     '{"v":1,"kind":"consolidate_daily","user_id":"' + str(uuid.uuid4()) + '","character_id":"c"}',
+     '{"v":1,"kind":"consolidate_daily","user_id":"' + str(uuid.uuid4()) + '","persona_id":"c"}',
      '{"v":1,"kind":"delete_identity"}'],
 )  # fmt: skip
 def test_invalid_messages_are_rejected(text):
@@ -55,7 +55,7 @@ async def test_plan_puts_session_close_first_and_skips_today():
 
 async def test_queue_runs_the_same_work_as_inline_and_is_idempotent():
     env = await _env_with_backlog()
-    runner = JobRunner(env.manager, env.stores.get_character, SETTINGS)
+    runner = JobRunner(env.manager, env.stores.get_persona, SETTINGS)
     queue = InMemoryJobQueue()
     await queue.send(await plan_due(env.manager, SETTINGS, NOW))
     counts = await queue.drain(runner.run, NOW)
@@ -84,7 +84,7 @@ async def test_invalid_message_goes_to_dead_letter_and_unset_identity_deleter_fa
     queue = InMemoryJobQueue()
     queue.sessions["system"] = __import__("collections").deque(['{"v":1,"kind":"nope"}'])
     env = Env()
-    runner = JobRunner(env.manager, env.stores.get_character, SETTINGS)
+    runner = JobRunner(env.manager, env.stores.get_persona, SETTINGS)
     counts = await queue.drain(runner.run, NOW)
     assert counts["dead_lettered"] == 1 and queue.dead_letters[0][1] == "invalid_format"
     # 削除の設定がないまま「完了」にしない
@@ -122,7 +122,7 @@ async def test_account_deletion_leaves_a_pending_identity_deletion_until_the_wor
         await ops.complete_identity_deletion(got, now)
         return True
 
-    runner = JobRunner(env.manager, env.stores.get_character, SETTINGS, delete_identity=delete_identity)
+    runner = JobRunner(env.manager, env.stores.get_persona, SETTINGS, delete_identity=delete_identity)
     assert (await runner.run(jobs[0], NOW)).status == "failed"
     assert await ops.pending_identity_deletions() == [subject]  # 失敗したら、保留のまま(次の回に再試行)
     fail["on"] = False

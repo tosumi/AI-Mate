@@ -34,12 +34,12 @@ class FakeUsers:
 
 def _client(env_name: str = "dev") -> TestClient:
     stores = InMemoryStores()
-    stores.add_character(Persona(character_id="char_1", name="ミナト", initial_relationship=5.0))
+    stores.add_persona(Persona(persona_id="char_1", name="ミナト", initial_relationship=5.0))
     deps = AppDeps(
         verifier=FakeVerifier(),
         users=FakeUsers(),
         engine=Engine(MockLLMClient(), stores, EngineSettings()),
-        characters=stores,
+        personas=stores,
         env_name=env_name,
     )
     return TestClient(create_app(deps))
@@ -50,35 +50,35 @@ AUTH = {"Authorization": "Bearer a"}
 
 def test_relationship_hides_number_unless_debug():
     client = _client()
-    plain = client.get("/v1/relationship?character_id=char_1", headers=AUTH).json()
+    plain = client.get("/v1/relationship?persona_id=char_1", headers=AUTH).json()
     assert plain["band"] == "友好" and "value" not in plain
-    debug = client.get("/v1/relationship?character_id=char_1&debug=true", headers=AUTH).json()
+    debug = client.get("/v1/relationship?persona_id=char_1&debug=true", headers=AUTH).json()
     assert debug["value"] == 5.0
     assert render_relationship(plain)[0] == "関係: 友好" and len(render_relationship(debug)) == 3
 
 
 def test_set_relationship_validates_and_is_per_user():
     client = _client()
-    body = {"character_id": "char_1", "value": -12}
+    body = {"persona_id": "char_1", "value": -12}
     assert client.put("/v1/relationship", json=body, headers=AUTH).json()["band"] == "敵対・嫌悪"
-    other = client.get("/v1/relationship?character_id=char_1&debug=true", headers={"Authorization": "Bearer b"})
+    other = client.get("/v1/relationship?persona_id=char_1&debug=true", headers={"Authorization": "Bearer b"})
     assert other.json()["value"] == 5.0  # 別のユーザーには影響しない
-    bad = client.put("/v1/relationship", json={"character_id": "char_1", "value": 30}, headers=AUTH)
+    bad = client.put("/v1/relationship", json={"persona_id": "char_1", "value": 30}, headers=AUTH)
     assert bad.status_code == 400 and bad.json()["code"] == "invalid_value"
 
 
 def test_set_relationship_is_blocked_in_production():
-    response = _client("prod").put("/v1/relationship", json={"character_id": "char_1", "value": 1}, headers=AUTH)
+    response = _client("prod").put("/v1/relationship", json={"persona_id": "char_1", "value": 1}, headers=AUTH)
     assert response.status_code == 403 and response.json()["code"] == "not_allowed"
 
 
 def test_debug_output_includes_state_summary():
     client = _client()
-    body = {"channel": "cli", "character_id": "char_1", "text": "あなたと話せて嬉しい。ありがとう"}
+    body = {"channel": "cli", "persona_id": "char_1", "text": "あなたと話せて嬉しい。ありがとう"}
     info = client.post("/v1/turns?debug=true", json=body, headers=AUTH).json()["debug"]
     assert info["state"]["relationship"]["delta"] > 0
     text = "\n".join(render_debug(info))
-    assert "関係値" in text and "キャラクタの感情" in text
+    assert "関係値" in text and "ペルソナの感情" in text
 
 
 # --- ペルソナの CLI ---

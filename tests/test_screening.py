@@ -13,7 +13,7 @@ NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 SETTINGS = EngineSettings()
 
 
-def test_sanitize_removes_invisible_characters_and_normalizes():
+def test_sanitize_removes_invisible_personas_and_normalizes():
     assert screening.sanitize("こ\u200bん\u202eにちは\ufeff") == "こんにちは"
     assert screening.sanitize("  か\u3099\x00\x07 ") == "が"  # 結合文字は NFC でまとめ、制御文字は除く
     assert screening.sanitize("1行目\n2行目") == "1行目\n2行目"

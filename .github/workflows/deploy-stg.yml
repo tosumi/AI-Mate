@@ -1,0 +1,28 @@
+# stg への配信(branch-strategy.md の §2・§3)。
+# - stg のブランチを、main にある、dev で確かめたコミットへ早送りで進めると動く(git push origin <SHA>:stg)。
+# - イメージは作らない。dev のレジストリから stg のレジストリへ同じ SHA のイメージを写して配信する(promote.yml。B25)。
+# - stg の変数(STG_AZURE_RESOURCE_GROUP など)がないあいだは、何もしない(B26)。
+# - マイグレーションは、ここでは行わない(進める前に、管理者が手で流す)。
+name: deploy-stg
+
+on:
+  push:
+    branches: [stg]
+
+permissions:
+  contents: read
+  id-token: write # OIDC のトークンを取るため
+
+concurrency:
+  group: deploy-stg
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    uses: ./.github/workflows/promote.yml
+    with:
+      environment: stg
+      source_branch: main
+      source_prefix: ""
+      target_prefix: STG_
+      sha: ${{ github.sha }}

@@ -26,12 +26,12 @@ SETTINGS = EngineSettings()
 SAMPLES = ["sample_kuchibeta", "sample_kamoku", "sample_hitonatsukoi", "sample_oshaberi"]
 
 
-def _raw(character_id: str = "sample_kuchibeta") -> dict:
-    return pio.load_raw(pio.persona_path(character_id, Path("personas")))
+def _raw(persona_id: str = "sample_kuchibeta") -> dict:
+    return pio.load_raw(pio.persona_path(persona_id, Path("personas")))
 
 
-def _rules(character_id: str = "sample_kuchibeta") -> list[dict]:
-    return pio.to_character_row(lint(_raw(character_id)).definition)["appraisal_rules_json"]
+def _rules(persona_id: str = "sample_kuchibeta") -> list[dict]:
+    return pio.to_persona_row(lint(_raw(persona_id)).definition)["appraisal_rules_json"]
 
 
 def _index(rules: list[dict], rule_id: str) -> int:
@@ -188,13 +188,13 @@ def test_dislike_is_stopped_for_distress_crisis_and_degraded():
     assert _eval(rules, matches, crisis=True).categories == {}
 
 
-def test_disliked_chatting_does_not_fire_between_user_and_character():
+def test_disliked_chatting_does_not_fire_between_user_and_persona():
     raw = _raw("sample_hitonatsukoi")
     raw["likes_dislikes"]["liked"]["action"] = None
     raw["likes_dislikes"]["disliked"]["action"] = {"id": "action.chatting", "emotion": "disgust", "avoid": True}
     report = lint(raw)
     assert report.ok and "W39" not in {f.code for f in report.findings}  # 選んだ時点の警告は、付けない
-    rules = pio.to_character_row(report.definition)["appraisal_rules_json"]
+    rules = pio.to_persona_row(report.definition)["appraisal_rules_json"]
     chat = _index(rules, "sheet_dislike_action")
     with_user = _eval(rules, {chat: RuleMatch(relevance=0.9, involvement="with_character")})
     assert with_user.categories == {} and with_user.hits[0]["suppressed_by"] == "with_character"
@@ -206,7 +206,7 @@ def test_disliked_pat_from_user_adds_no_rejection():
     raw = _raw()
     raw["likes_dislikes"]["liked"]["action"] = None
     raw["likes_dislikes"]["disliked"]["action"] = {"id": "action.pat", "emotion": "disgust"}
-    rules = pio.to_character_row(lint(raw).definition)["appraisal_rules_json"]
+    rules = pio.to_persona_row(lint(raw).definition)["appraisal_rules_json"]
     pat = _index(rules, "sheet_dislike_action")
     outcome = _eval(rules, {pat: RuleMatch(relevance=0.9, involvement="with_character")})
     assert outcome.affection_disliked
@@ -278,9 +278,9 @@ async def test_engine_changes_topic_once_and_never_goes_silent_for_it():
     assert all(t.strategy != "steer_away" for t in (await sim.run_scenario(persona, bare)).turns)
 
 
-@pytest.mark.parametrize("character_id", SAMPLES)
-async def test_disliked_topics_never_lower_relationship(character_id):
-    persona = sim.persona_from_definition(lint(_raw(character_id)).definition)
+@pytest.mark.parametrize("persona_id", SAMPLES)
+async def test_disliked_topics_never_lower_relationship(persona_id):
+    persona = sim.persona_from_definition(lint(_raw(persona_id)).definition)
     scenario = next(s for s in sim.load_scenarios() if s.id == "S22")
     report = await sim.run_scenario(persona, scenario)
     assert all(t.relationship_delta >= 0 for t in report.turns)
@@ -319,8 +319,8 @@ def test_sheet_lint(path, value, code):
     assert code in _lint_with(path, value)
 
 
-@pytest.mark.parametrize("character_id", SAMPLES)
-def test_samples_use_the_sheet_without_errors(character_id):
-    report = lint(_raw(character_id))
+@pytest.mark.parametrize("persona_id", SAMPLES)
+def test_samples_use_the_sheet_without_errors(persona_id):
+    report = lint(_raw(persona_id))
     assert report.ok and not {f.code for f in report.findings} & {"E15", "E18", "W33", "W36", "W38"}
     assert report.definition.likes_dislikes.catalog_version == catalog.CATALOG_VERSION

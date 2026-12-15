@@ -1,4 +1,4 @@
-// ウィザード(本体仕様書 §15.1 の M10-2): 質問に1問ずつ答えるだけで、キャラクタができあがる。
+// ウィザード(本体仕様書 §15.1 の M10-2): 質問に1問ずつ答えるだけで、ペルソナができあがる。
 // 質問の並び・確認の質問・組み立ては、サーバー(POST /v1/designer/wizard。状態を持たない)が決める。
 // 画面は、答えた順の回答だけを持ち、タブの一時保存領域に残す(再読み込みしても続きから)。
 
@@ -36,7 +36,7 @@ export function WizardRunner({ api, choices, state, onChange, onSave, onOpenDesi
   useEffect(() => {
     let cancelled = false;
     setBusy(true);
-    api.wizard({ character_id: state.character_id, name: state.name, answers: Object.fromEntries(state.answers) }).then(
+    api.wizard({ persona_id: state.persona_id, name: state.name, answers: Object.fromEntries(state.answers) }).then(
       (r) => {
         if (cancelled) return;
         setStep(r);
@@ -75,7 +75,7 @@ export function WizardRunner({ api, choices, state, onChange, onSave, onOpenDesi
     }
     setBusy(true);
     try {
-      const r = await api.wizard({ character_id: state.character_id, name: state.name, answers, finish: true });
+      const r = await api.wizard({ persona_id: state.persona_id, name: state.name, answers, finish: true });
       if (r.definition) onOpenDesigner(r.definition, "ウィザード");
     } catch (e) {
       setError((e as Error).message);
@@ -89,7 +89,7 @@ export function WizardRunner({ api, choices, state, onChange, onSave, onOpenDesi
 
   return (
     <div className="dz-wizard" aria-busy={busy}>
-      <Toolbar name={state.name} id={state.character_id}>
+      <Toolbar name={state.name} id={state.persona_id}>
         {!step?.done && (
           <button onClick={() => setConfirming({})} disabled={busy}>詳細設定(デザイナ)に切り替え</button>
         )}
@@ -102,7 +102,7 @@ export function WizardRunner({ api, choices, state, onChange, onSave, onOpenDesi
           {step?.done ? (
             <p>デザイナに切り替えると、ウィザードの回答には戻れません(デザイナからウィザードに戻すと、IDと名前以外は消えます)。デザイナでは、1つ1つの設定を自分で調整できます。</p>
           ) : (
-            <p>残りの {remaining} 問は、既定の回答(「どちらともいえない」など)をしたものとして、キャラクタを組み立てます。デザイナでは、1つ1つの設定を自分で調整できます。</p>
+            <p>残りの {remaining} 問は、既定の回答(「どちらともいえない」など)をしたものとして、ペルソナを組み立てます。デザイナでは、1つ1つの設定を自分で調整できます。</p>
           )}
           <div className="dz-row">
             <button ref={confirmButton} className="dz-primary" onClick={() => void switchToDesigner()}>

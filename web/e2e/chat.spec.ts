@@ -37,12 +37,12 @@ test("サインインから同意・年齢を経て、会話し、評価と報�
   await page.getByRole("button", { name: "次へ" }).click();
 
   // 会話
-  await expect(page.getByLabel("キャラクタ")).toHaveValue("sample_oshaberi");
+  await expect(page.getByLabel("ペルソナ")).toHaveValue("sample_oshaberi");
   await page.getByLabel("メッセージ").fill("ただいま");
   await page.getByRole("button", { name: "送信" }).click();
   await expect(page.locator(".bubble.user")).toContainText("ただいま");
   await expect(page.locator(".read")).toBeVisible();
-  await expect(page.locator(".bubble.character p")).toHaveText("やあ、元気にしてた? 今日はどんな日だった?");
+  await expect(page.locator(".bubble.persona p")).toHaveText("やあ、元気にしてた? 今日はどんな日だった?");
 
   // 評価と報告(対象のターンの番号つき。会話の本文は送らない)
   await page.getByRole("button", { name: "この応答を 4 で評価する" }).click();
@@ -50,7 +50,7 @@ test("サインインから同意・年齢を経て、会話し、評価と報�
   // 詳しく: 3つの観点とメモを足して送り直す(同じ応答への評価は上書き)
   await page.getByRole("button", { name: "詳しく" }).click();
   const detail = page.getByRole("form", { name: "詳しい評価" });
-  await detail.getByLabel("キャラクタらしさ").selectOption("5");
+  await detail.getByLabel("ペルソナらしさ").selectOption("5");
   await detail.getByLabel("自然さ").selectOption("3");
   await detail.getByLabel("メモ").fill("少し長い");
   await detail.getByRole("button", { name: "送る" }).click();
@@ -68,11 +68,11 @@ test("サインインから同意・年齢を経て、会話し、評価と報�
   expect(recorded.age).toEqual([true]);
   expect(recorded.turns).toEqual(["ただいま"]);
   expect(recorded.ratings).toEqual([
-    { character_id: "sample_oshaberi", session_id: SESSION, turn_no: 1, overall: 4 },
-    { character_id: "sample_oshaberi", session_id: SESSION, turn_no: 1, overall: 4, persona_fit: 5, naturalness: 3, note: "少し長い" },
+    { persona_id: "sample_oshaberi", session_id: SESSION, turn_no: 1, overall: 4 },
+    { persona_id: "sample_oshaberi", session_id: SESSION, turn_no: 1, overall: 4, persona_fit: 5, naturalness: 3, note: "少し長い" },
   ]);
   expect(recorded.reports).toEqual([
-    { character_id: "sample_oshaberi", session_id: SESSION, turn_no: 1, reason: "incorrect", note: "質問が多い" },
+    { persona_id: "sample_oshaberi", session_id: SESSION, turn_no: 1, reason: "incorrect", note: "質問が多い" },
   ]);
 });
 
@@ -96,7 +96,7 @@ test("確認に引っかかった文字は、取り消して最終の応答に�
   await page.getByRole("button", { name: "メールでサインイン" }).click();
   await page.getByLabel("メッセージ").fill("好き?");
   await page.getByRole("button", { name: "送信" }).click();
-  await expect(page.locator(".bubble.character p")).toHaveText("安全な応答です。");
+  await expect(page.locator(".bubble.persona p")).toHaveText("安全な応答です。");
   await expect(page.locator(".chat-log")).not.toContainText("危ない文");
 });
 
@@ -141,11 +141,11 @@ test("スマートフォンの画面で、会話が長くなっても、最後�
   for (let i = 1; i <= 4; i += 1) {
     await input.fill(`${i}回目の発言`);
     await page.getByRole("button", { name: "送信" }).click();
-    await expect(page.locator(".bubble.character")).toHaveCount(i);
+    await expect(page.locator(".bubble.persona")).toHaveCount(i);
     // 最後の吹き出しの下端が、入力欄の上端より上にある
     await expect
       .poll(async () => {
-        const last = await page.locator(".bubble.character").last().boundingBox();
+        const last = await page.locator(".bubble.persona").last().boundingBox();
         const form = await page.locator(".chat-input").boundingBox();
         return last && form ? last.y + last.height <= form.y + 1 : false;
       })
@@ -161,7 +161,7 @@ test("応答にマークアップが入っていても、文字として出て�
   await page.getByRole("button", { name: "メールでサインイン" }).click();
   await page.getByLabel("メッセージ").fill("こんにちは");
   await page.getByRole("button", { name: "送信" }).click();
-  const bubble = page.locator(".bubble.character p").last();
+  const bubble = page.locator(".bubble.persona p").last();
   await expect(bubble).toContainText("<img src=x onerror=");
   await expect(bubble).toContainText("javascript:");
   await expect(page.locator(".chat-log img, .chat-log script, .chat-log a[href^='javascript']")).toHaveCount(0);
@@ -204,5 +204,5 @@ test("応答の途中で接続が切れても、理由を出し、もう一度�
   cut = false;
   await page.getByLabel("メッセージ").fill("もう一度");
   await page.getByRole("button", { name: "送信" }).click();
-  await expect(page.locator(".bubble.character p").last()).toHaveText("届いた応答です。");
+  await expect(page.locator(".bubble.persona p").last()).toHaveText("届いた応答です。");
 });

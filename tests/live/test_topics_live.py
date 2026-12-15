@@ -26,7 +26,7 @@ from mycompanion.memory.topics import MovedMemory
 
 pytestmark = pytest.mark.azure
 
-CHARACTER = "sample_hitonatsukoi"
+PERSONA = "sample_hitonatsukoi"
 OTHER = "sample_kamoku"
 
 
@@ -58,13 +58,13 @@ async def env():
         await database.close()
 
 
-async def _memory(mstore, llm, user_id, text: str, told: datetime, character_id: str = CHARACTER, **fields) -> Memory:
+async def _memory(mstore, llm, user_id, text: str, told: datetime, persona_id: str = PERSONA, **fields) -> Memory:
     fields.setdefault("importance", 0.5)
     memory = Memory(
         memory_id=uuid.uuid4(), tier="medium", kind="episodic", summary=text, topics=["猫"],
         embedding=(await llm.embed([text]))[0], source_day=told.date(), created_at=told, **fields,
     )  # fmt: skip
-    return await mstore.add(user_id, character_id, memory)
+    return await mstore.add(user_id, persona_id, memory)
 
 
 async def test_topic_timeline_end_to_end(env):
@@ -81,10 +81,10 @@ async def test_topic_timeline_end_to_end(env):
         told = start + timedelta(days=offset * 7)
         memory = await _memory(mstore, llm, user_id, text, told)
         memories.append(memory)
-        counts = await topics.assign_day(user_id, CHARACTER, [MovedMemory(memory, told)], told.date(), told)
+        counts = await topics.assign_day(user_id, PERSONA, [MovedMemory(memory, told)], told.date(), told)
         assert counts["entries"] >= 1, counts
 
-    docs = await tstore.list(user_id, CHARACTER)
+    docs = await tstore.list(user_id, PERSONA)
     tama = [d for d in docs if "タマ" in d.title]
     assert tama, [d.title for d in docs]
     main = max(tama, key=lambda d: len(d.entries))
@@ -96,9 +96,9 @@ async def test_topic_timeline_end_to_end(env):
     entries = [e for d in tama for e in d.entries if e.expression and "昨日" in e.expression]
     assert entries and all(e.occurred.start.isoformat() == "2026-10-09" for e in entries)
 
-    # 会話の話題に合えば、経過を渡す。別のキャラクタからは、見えない
+    # 会話の話題に合えば、経過を渡す。別のペルソナからは、見えない
     query = (await llm.embed(["タマ、最近どうしてる?"]))[0]
-    timeline = await topics.timeline_for(user_id, CHARACTER, "タマ、最近どうしてる?", query, set())
+    timeline = await topics.timeline_for(user_id, PERSONA, "タマ、最近どうしてる?", query, set())
     assert timeline is not None and timeline.lines
     assert await tstore.list(user_id, OTHER) == []
     assert await topics.timeline_for(user_id, OTHER, "タマ、最近どうしてる?", query, set()) is None
@@ -108,80 +108,80 @@ async def test_topic_timeline_end_to_end(env):
 
     # 記憶の削除は、確立したトピックの項目にも伝播する
     before = len(main.entries)
-    assert await manager.forget(user_id, CHARACTER, memories[1].memory_id, datetime.now(UTC))
-    after = await tstore.get(user_id, CHARACTER, main.doc_id)
+    assert await manager.forget(user_id, PERSONA, memories[1].memory_id, datetime.now(UTC))
+    after = await tstore.get(user_id, PERSONA, main.doc_id)
     assert after is not None and len(after.entries) < before
     assert okf.source_key(memories[1].memory_id) not in after.markdown()
-    assert await tstore.revisions(user_id, CHARACTER, main.doc_id) == []
+    assert await tstore.revisions(user_id, PERSONA, main.doc_id) == []
 
     # トピックの削除 = アーカイブ。概要だけが残り、会話の経路からは読めない
-    archive = await topics.archive(user_id, CHARACTER, after.short_id, datetime.now(UTC))
+    archive = await topics.archive(user_id, PERSONA, after.short_id, datetime.now(UTC))
     assert archive is not None and archive.summary and archive.summary_state == "ok"
-    assert await tstore.get(user_id, CHARACTER, main.doc_id) is None
-    assert await topics.timeline_for(user_id, CHARACTER, "タマ、最近どうしてる?", query, set()) is None
+    assert await tstore.get(user_id, PERSONA, main.doc_id) is None
+    assert await topics.timeline_for(user_id, PERSONA, "タマ、最近どうしてる?", query, set()) is None
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        async with database.scoped_transaction(Scope(user_id, CHARACTER)) as conn:
+        async with database.scoped_transaction(Scope(user_id, PERSONA)) as conn:
             await conn.execute("SELECT * FROM topic_archive")  # アプリのロールには、SELECT がない
-    assert [a.title for a in await tstore.archives(user_id, CHARACTER)] == [archive.title]
+    assert [a.title for a in await tstore.archives(user_id, PERSONA)] == [archive.title]
     assert await tstore.archives(user_id, OTHER) == []  # 関数も、現在のスコープの行だけを返す
     # このトピックにだけ属していた記憶は、想起の対象から外れる
-    kept = await mstore.get(user_id, CHARACTER, memories[0].memory_id)
-    if all(s.memory_id != memories[0].memory_id for d in await tstore.list(user_id, CHARACTER) for s in d.sources):
+    kept = await mstore.get(user_id, PERSONA, memories[0].memory_id)
+    if all(s.memory_id != memories[0].memory_id for d in await tstore.list(user_id, PERSONA) for s in d.sources):
         assert kept is not None and kept.recall_excluded == "topic_archived"
 
     # 根拠の記憶を消すと、概要は取り下げられる。完全な削除もできる
-    await manager.forget(user_id, CHARACTER, memories[2].memory_id, datetime.now(UTC))
-    (withdrawn,) = await tstore.archives(user_id, CHARACTER)
+    await manager.forget(user_id, PERSONA, memories[2].memory_id, datetime.now(UTC))
+    (withdrawn,) = await tstore.archives(user_id, PERSONA)
     assert (withdrawn.summary, withdrawn.summary_state) == ("", "withdrawn")
-    assert await topics.purge(user_id, CHARACTER, withdrawn.short_id) is True
-    assert await tstore.archives(user_id, CHARACTER) == []
+    assert await topics.purge(user_id, PERSONA, withdrawn.short_id) is True
+    assert await tstore.archives(user_id, PERSONA) == []
 
 
-async def test_documents_cannot_cite_memories_of_another_character(env):
-    # 別のキャラクタの記憶を根拠にした文書は、データベースが拒否する(複合外部キー)
+async def test_documents_cannot_cite_memories_of_another_persona(env):
+    # 別のペルソナの記憶を根拠にした文書は、データベースが拒否する(複合外部キー)
     _, mstore, tstore, _, llm, user_id = env
     told = datetime(2026, 10, 3, 3, 0, tzinfo=UTC)
-    foreign = await _memory(mstore, llm, user_id, "ユーザーは犬のポチと散歩した。", told, character_id=OTHER)
+    foreign = await _memory(mstore, llm, user_id, "ユーザーは犬のポチと散歩した。", told, persona_id=OTHER)
     doc = okf.TopicDoc(
         doc_id=uuid.uuid4(), path=okf.new_path("entity"), okf_type=okf.TYPE_ENTITY, title="ポチ",
         generated_by="process:test", generated_at=told, created_at=told, updated_at=told,
         sources=[okf.Source(okf.source_key(foreign.memory_id), foreign.memory_id, told.date(), told)],
     )
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
-        await tstore.save(user_id, CHARACTER, doc, "creation")
-    assert await tstore.list(user_id, CHARACTER) == []
+        await tstore.save(user_id, PERSONA, doc, "creation")
+    assert await tstore.list(user_id, PERSONA) == []
 
 
 async def test_followup_offer_and_topic_recall_on_postgres(env):
-    # 第2段階: 予定の「その後」の候補、キャラクタ起点の想起(保留 → 確定)、活性度が、PostgreSQL の上で動く
+    # 第2段階: 予定の「その後」の候補、ペルソナ起点の想起(保留 → 確定)、活性度が、PostgreSQL の上で動く
     manager, mstore, tstore, _, llm, user_id = env
     topics = manager.topics
     told = datetime(2026, 10, 3, 3, 0, tzinfo=UTC)
     plan = await _memory(mstore, llm, user_id, "ユーザーは、来週の金曜に転職の面接があると話した。", told, importance=0.9)
-    counts = await topics.assign_day(user_id, CHARACTER, [MovedMemory(plan, told)], told.date(), told)
+    counts = await topics.assign_day(user_id, PERSONA, [MovedMemory(plan, told)], told.date(), told)
     assert counts["entries"] >= 1 and counts["established"] >= 1, counts
-    docs = [d for d in await tstore.list(user_id, CHARACTER) if d.stale_after is not None]
-    assert docs, [(d.title, [e.kind for e in d.entries]) for d in await tstore.list(user_id, CHARACTER)]
+    docs = [d for d in await tstore.list(user_id, PERSONA) if d.stale_after is not None]
+    assert docs, [(d.title, [e.kind for e in d.entries]) for d in await tstore.list(user_id, PERSONA)]
     doc = docs[0]
     assert doc.stale_after == datetime(2026, 10, 10, tzinfo=UTC)
 
     now, session_id = datetime(2026, 10, 12, 3, 0, tzinfo=UTC), uuid.uuid4()
     query = (await llm.embed(["うん"]))[0]
-    offer = await topics.offer(user_id, CHARACTER, query, now, session_id)
+    offer = await topics.offer(user_id, PERSONA, query, now, session_id)
     assert offer is not None and offer.kind == "followup" and offer.doc_id == doc.doc_id
-    await topics.record_offer_used(user_id, CHARACTER, offer, session_id, "turn-1", now.date(), now)
-    saved = await tstore.get(user_id, CHARACTER, doc.doc_id)
+    await topics.record_offer_used(user_id, PERSONA, offer, session_id, "turn-1", now.date(), now)
+    saved = await tstore.get(user_id, PERSONA, doc.doc_id)
     assert saved.followup_keys == [offer.entry_key] and saved.last_followup_at == now and saved.version == doc.version
-    (event,) = await tstore.recalls(user_id, CHARACTER, doc.doc_id)
+    (event,) = await tstore.recalls(user_id, PERSONA, doc.doc_id)
     assert (event.trigger, event.source, event.status) == ("character", "followup", "pending")
-    assert await topics.character_mentions(user_id, CHARACTER, session_id) == 1
+    assert await topics.persona_mentions(user_id, PERSONA, session_id) == 1
     assert await tstore.recalls(user_id, OTHER) == []
 
     # ユーザーが乗ってくれば、確定する。同じ予定は、もう聞かない
     reply = (await llm.embed(["転職の面接、思ったよりうまく話せたよ"]))[0]
-    assert (await topics.resolve_pending(user_id, CHARACTER, reply, 0.5, now.date(), now))["confirmed"] == 1
-    assert (await tstore.get(user_id, CHARACTER, doc.doc_id)).activation > 0
-    again = await topics.offer(user_id, CHARACTER, query, now + timedelta(days=8), uuid.uuid4())
+    assert (await topics.resolve_pending(user_id, PERSONA, reply, 0.5, now.date(), now))["confirmed"] == 1
+    assert (await tstore.get(user_id, PERSONA, doc.doc_id)).activation > 0
+    again = await topics.offer(user_id, PERSONA, query, now + timedelta(days=8), uuid.uuid4())
     assert again is None or again.kind == "topic"
 
 
@@ -204,15 +204,15 @@ async def test_relations_and_association_setting_on_postgres(env):
     illness.relations = [okf.Relation("r1", cat.path, "involves", "タマ", "subject", "stated", [key])]
     for item in (cat, illness):
         okf.validate(item)
-        await tstore.save(user_id, CHARACTER, item, "creation")
-    loaded = await tstore.get(user_id, CHARACTER, illness.doc_id)
+        await tstore.save(user_id, PERSONA, item, "creation")
+    loaded = await tstore.get(user_id, PERSONA, illness.doc_id)
     assert loaded.relations == illness.relations and "# 関係" in loaded.body()
     query = (await llm.embed(["タマの体調"]))[0]
-    timeline = await manager.topics.timeline_for(user_id, CHARACTER, "タマの体調不良のことだけど", query, set())
+    timeline = await manager.topics.timeline_for(user_id, PERSONA, "タマの体調不良のことだけど", query, set())
     assert timeline is not None and any("タマ" in line for line in timeline.related)
     # 相手のトピックを削除(アーカイブ)すると、関係も消える
-    await manager.topics.archive(user_id, CHARACTER, cat.short_id, datetime.now(UTC))
-    assert (await tstore.get(user_id, CHARACTER, illness.doc_id)).relations == []
+    await manager.topics.archive(user_id, PERSONA, cat.short_id, datetime.now(UTC))
+    assert (await tstore.get(user_id, PERSONA, illness.doc_id)).relations == []
 
     stores = PgCosmosStores(database, None, EngineSettings())  # type: ignore[arg-type]
     assert (await stores.load_user_context(user_id)).association_enabled is True

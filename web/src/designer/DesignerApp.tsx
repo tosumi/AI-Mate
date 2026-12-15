@@ -67,7 +67,7 @@ export function DesignerApp() {
   const [choices, setChoices] = useState<Choices | null>(null);
   const [draft, setDraft] = useState<Draft | null>(() => loadDraft());
   const [wizard, setWizard] = useState<WizardState | null>(() => loadWizard());
-  const [common, setCommon] = useState({ character_id: "my_character", name: "" });
+  const [common, setCommon] = useState({ persona_id: "my_persona", name: "" });
   const [page, setPage] = useState<Page>("edit");
   const [openAt, setOpenAt] = useState<string | null>(null); // デザイナで開いたときに移る先(検査の結果の場所)
   const [signingIn, setSigningIn] = useState(false);
@@ -120,19 +120,19 @@ export function DesignerApp() {
   };
 
   /** ウィザードを最初から(ID と名前だけを引き継ぐ)。デザイナの下書きは捨てる。 */
-  const startWizard = (character_id: string, name: string) => {
+  const startWizard = (persona_id: string, name: string) => {
     updateDraft(null);
-    updateWizard({ character_id, name, answers: [] });
+    updateWizard({ persona_id, name, answers: [] });
     setPhase("wizard");
   };
 
   const chooseMode = async (mode: Mode) => {
     if (mode === "wizard") {
-      startWizard(common.character_id, common.name.trim());
+      startWizard(common.persona_id, common.name.trim());
       return;
     }
     try {
-      const r = await api!.create({ character_id: common.character_id, name: common.name.trim(), type_id: NEW_TYPE, profile: null });
+      const r = await api!.create({ persona_id: common.persona_id, name: common.name.trim(), type_id: NEW_TYPE, profile: null });
       openInDesigner(r.definition, "新規");
     } catch (e) {
       setMessage((e as Error).message);
@@ -165,8 +165,8 @@ export function DesignerApp() {
           {phase === "error" && <p role="alert" className="dz-error">{message}</p>}
           {phase === "signed-out" && auth && (
             <section className="dz-center">
-              <h1>キャラクタのデザイナ</h1>
-              <p>AI のキャラクタの性格・話し方・感情の動き方を設計して、模擬の会話の場面で確かめられます。作ったキャラクタは、YAML のファイルとしてあなたの端末に保存します(サーバーには保存しません)。</p>
+              <h1>ペルソナデザイナ</h1>
+              <p>AI のペルソナの性格・話し方・感情の動き方を設計して、模擬の会話の場面で確かめられます。作ったペルソナは、YAML のファイルとしてあなたの端末に保存します(サーバーには保存しません)。</p>
               <button className="dz-primary" disabled={signingIn} onClick={async () => {
                 setSigningIn(true);
                 setMessage("");
@@ -224,8 +224,8 @@ function Home({ api, draft, wizard, onNew, onOpen, onResumeDraft, onResumeWizard
   api: DesignerApi; draft: Draft | null; wizard: WizardState | null; onNew: () => void;
   onOpen: (d: Definition, source: string) => void; onResumeDraft: () => void; onResumeWizard: () => void;
 }) {
-  const [samples, setSamples] = useState<{ character_id: string; name: string }[]>([]);
-  const [copying, setCopying] = useState<{ character_id: string; name: string } | null>(null);
+  const [samples, setSamples] = useState<{ persona_id: string; name: string }[]>([]);
+  const [copying, setCopying] = useState<{ persona_id: string; name: string } | null>(null);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -238,7 +238,7 @@ function Home({ api, draft, wizard, onNew, onOpen, onResumeDraft, onResumeWizard
       <div className="dz-start-grid">
         <fieldset className="dz-group">
           <legend>新規作成</legend>
-          <p className="dz-hint">新しいキャラクタを作ります。ID と名前を決めたあと、作り方(質問に答える / 細かく設定する)を選びます。</p>
+          <p className="dz-hint">新しいペルソナを作ります。ID と名前を決めたあと、作り方(質問に答える / 細かく設定する)を選びます。</p>
           <button className="dz-primary" onClick={onNew}>新しく作る</button>
         </fieldset>
         <fieldset className="dz-group">
@@ -257,7 +257,7 @@ function Home({ api, draft, wizard, onNew, onOpen, onResumeDraft, onResumeWizard
           <p className="dz-hint">サンプル(参考。自分の ID と名前のコピーとして開きます):</p>
           <ul className="dz-list">
             {samples.map((s) => (
-              <li key={s.character_id}>
+              <li key={s.persona_id}>
                 <button onClick={() => setCopying(s)}>{s.name}をコピーして開く</button>
               </li>
             ))}
@@ -274,7 +274,7 @@ function Home({ api, draft, wizard, onNew, onOpen, onResumeDraft, onResumeWizard
 
 /** サンプルを、自分の ID と名前のコピーとして開く(サンプルそのものは変えられない)。 */
 function SampleCopy({ api, sample, onCancel, onOpen, onError }: {
-  api: DesignerApi; sample: { character_id: string; name: string }; onCancel: () => void;
+  api: DesignerApi; sample: { persona_id: string; name: string }; onCancel: () => void;
   onOpen: (d: Definition, source: string) => void; onError: (m: string) => void;
 }) {
   const [id, setId] = useState("");
@@ -283,13 +283,13 @@ function SampleCopy({ api, sample, onCancel, onOpen, onError }: {
     <Modal labelledBy="dz-copy-title" onCancel={onCancel}>
       <h3 id="dz-copy-title">{sample.name}をコピーして開く</h3>
       <p>サンプルは変えられないため、自分の ID と名前を付けたコピーを開きます。</p>
-      <TextField label="キャラクタの ID" value={id} maxLength={41} onChange={setId} hint={id && !isOwnId(id) ? ID_HINT : undefined} />
+      <TextField label="ペルソナの ID" value={id} maxLength={41} onChange={setId} hint={id && !isOwnId(id) ? ID_HINT : undefined} />
       <TextField label="名前" value={name} maxLength={40} onChange={setName} />
       <div className="dz-row">
         <button className="dz-primary" disabled={!isOwnId(id) || !name.trim()} onClick={async () => {
           try {
-            const r = await api.sample(sample.character_id);
-            onOpen({ ...r.definition, character_id: id, name: name.trim() }, `サンプル(${sample.name})のコピー`);
+            const r = await api.sample(sample.persona_id);
+            onOpen({ ...r.definition, persona_id: id, name: name.trim() }, `サンプル(${sample.name})のコピー`);
           } catch (e) {
             onError((e as Error).message);
           }
@@ -302,15 +302,15 @@ function SampleCopy({ api, sample, onCancel, onOpen, onError }: {
 
 /** 共通データ(ID と名前)。どちらの作り方でも、最初に決める。 */
 function Common({ value, onChange, onBack, onNext }: {
-  value: { character_id: string; name: string }; onChange: (v: { character_id: string; name: string }) => void;
+  value: { persona_id: string; name: string }; onChange: (v: { persona_id: string; name: string }) => void;
   onBack: () => void; onNext: () => void;
 }) {
-  const ok = isOwnId(value.character_id) && !!value.name.trim();
+  const ok = isOwnId(value.persona_id) && !!value.name.trim();
   return (
     <section className="dz-center" aria-labelledby="dz-common-title">
       <h1 id="dz-common-title">ID と名前</h1>
-      <TextField label="キャラクタの ID" value={value.character_id} maxLength={41}
-        onChange={(v) => onChange({ ...value, character_id: v })} hint={isOwnId(value.character_id) ? "英小文字・数字・_。保存するファイルの名前にもなります。" : ID_HINT} />
+      <TextField label="ペルソナの ID" value={value.persona_id} maxLength={41}
+        onChange={(v) => onChange({ ...value, persona_id: v })} hint={isOwnId(value.persona_id) ? "英小文字・数字・_。保存するファイルの名前にもなります。" : ID_HINT} />
       <TextField label="名前" value={value.name} maxLength={40} onChange={(v) => onChange({ ...value, name: v })} />
       <div className="dz-wizard-nav">
         <button onClick={onBack}>戻る</button>
@@ -330,7 +330,7 @@ function ModeChoice({ onChoose, onBack }: { onChoose: (mode: Mode) => void; onBa
       <div className="dz-mode-choices">
         <button ref={first} className="dz-mode-card" onClick={() => onChoose("wizard")}>
           <strong>ウィザード(既定)</strong>
-          <span>いくつかの質問(35問ほど)に答えるだけで、キャラクタができあがります。初めての方向け。</span>
+          <span>いくつかの質問(35問ほど)に答えるだけで、ペルソナができあがります。初めての方向け。</span>
         </button>
         <button className="dz-mode-card" onClick={() => onChoose("designer")}>
           <strong>デザイナ(詳細設定)</strong>
@@ -367,7 +367,7 @@ function YamlOpen({ api, onOpen, onError, label = "ファイルを選ぶ" }: {
 
 function Workspace({ api, choices, draft, setDraft, page, openAt, onSwitchToWizard, onRestart }: {
   api: DesignerApi; choices: Choices; draft: Draft; setDraft: (d: Draft) => void; page: Page; openAt: string | null;
-  onSwitchToWizard: (character_id: string, name: string) => void; onRestart: () => void;
+  onSwitchToWizard: (persona_id: string, name: string) => void; onRestart: () => void;
 }) {
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [checking, setChecking] = useState(false);
@@ -375,7 +375,7 @@ function Workspace({ api, choices, draft, setDraft, page, openAt, onSwitchToWiza
   const [section, setSection] = useState<SectionId>(() => (openAt && sectionForPath(openAt)) || "basic");
   const [saving, setSaving] = useState<null | "ask">(null);
   const [newId, setNewId] = useState("");
-  const [toWizard, setToWizard] = useState<{ character_id: string; name: string } | null>(null);
+  const [toWizard, setToWizard] = useState<{ persona_id: string; name: string } | null>(null);
   const [message, setMessage] = useState("");
   const [jump, setJump] = useState<{ path: string; n: number } | null>(() => (openAt ? { path: openAt, n: 1 } : null));
   const editor = useRef<HTMLDivElement>(null);
@@ -425,7 +425,7 @@ function Workspace({ api, choices, draft, setDraft, page, openAt, onSwitchToWiza
   }, [api, definition]);
 
   const edit = (path: (string | number)[], value: unknown) => setDraft({ ...draft, definition: setIn(definition, path, value) });
-  const usesSample = String(definition.character_id ?? "").startsWith(SAMPLE_PREFIX);
+  const usesSample = String(definition.persona_id ?? "").startsWith(SAMPLE_PREFIX);
 
   async function download(def: Definition) {
     setMessage("");
@@ -439,11 +439,11 @@ function Workspace({ api, choices, draft, setDraft, page, openAt, onSwitchToWiza
   }
 
   const toolbar = (
-    <Toolbar name={String(definition.name ?? "")} id={String(definition.character_id ?? "")}>
+    <Toolbar name={String(definition.name ?? "")} id={String(definition.persona_id ?? "")}>
       <button className="dz-primary" onClick={() => (usesSample ? setSaving("ask") : void download(definition))}>YAML を保存</button>
       <YamlOpen api={api} label="YAML を開く" onOpen={(d, source) => setDraft({ definition: d, baseline: d, source })} onError={setMessage} />
       <button onClick={onRestart}>新しく始める</button>
-      <button onClick={() => setToWizard({ character_id: String(definition.character_id ?? ""), name: String(definition.name ?? "") })}>
+      <button onClick={() => setToWizard({ persona_id: String(definition.persona_id ?? ""), name: String(definition.name ?? "") })}>
         ウィザードに切り替え
       </button>
     </Toolbar>
@@ -454,13 +454,13 @@ function Workspace({ api, choices, draft, setDraft, page, openAt, onSwitchToWiza
     <Modal labelledBy="dz-to-wizard-title" onCancel={() => setToWizard(null)}>
       <h3 id="dz-to-wizard-title">ウィザードに切り替えますか</h3>
       <p className="dz-erase">IDと名前以外は、<strong>すべて消えます</strong>。</p>
-      <p>ウィザードは、質問に最初から答えて、キャラクタを組み立て直します。残したいときは、先に「YAML を保存」してください。</p>
-      <TextField label="キャラクタの ID" value={toWizard.character_id} maxLength={41} onChange={(v) => setToWizard({ ...toWizard, character_id: v })}
-        hint={isOwnId(toWizard.character_id) ? undefined : ID_HINT} />
+      <p>ウィザードは、質問に最初から答えて、ペルソナを組み立て直します。残したいときは、先に「YAML を保存」してください。</p>
+      <TextField label="ペルソナの ID" value={toWizard.persona_id} maxLength={41} onChange={(v) => setToWizard({ ...toWizard, persona_id: v })}
+        hint={isOwnId(toWizard.persona_id) ? undefined : ID_HINT} />
       <TextField label="名前" value={toWizard.name} maxLength={40} onChange={(v) => setToWizard({ ...toWizard, name: v })} />
       <div className="dz-row">
-        <button className="dz-danger" disabled={!isOwnId(toWizard.character_id) || !toWizard.name.trim()}
-          onClick={() => onSwitchToWizard(toWizard.character_id, toWizard.name.trim())}>設定を消して、ウィザードを始める</button>
+        <button className="dz-danger" disabled={!isOwnId(toWizard.persona_id) || !toWizard.name.trim()}
+          onClick={() => onSwitchToWizard(toWizard.persona_id, toWizard.name.trim())}>設定を消して、ウィザードを始める</button>
         <button onClick={() => setToWizard(null)}>やめる(デザイナを続ける)</button>
       </div>
     </Modal>
@@ -475,7 +475,7 @@ function Workspace({ api, choices, draft, setDraft, page, openAt, onSwitchToWiza
         <button className="dz-primary" disabled={!isOwnId(newId)}
           onClick={() => {
             setSaving(null);
-            void download(setIn(definition, ["character_id"], newId));
+            void download(setIn(definition, ["persona_id"], newId));
           }}>この ID で保存</button>
         <button onClick={() => setSaving(null)}>やめる</button>
       </div>

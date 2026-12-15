@@ -17,18 +17,18 @@ from mycompanion.llm.prompts.draft import AGE_CONSTRAINT
 
 USER = uuid.uuid4()
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-PLAIN = Persona(character_id="char_1", name="ミナト", persona_prompt="口下手で、言葉を選ぶのに時間がかかる。")
+PLAIN = Persona(persona_id="char_1", name="ミナト", persona_prompt="口下手で、言葉を選ぶのに時間がかかる。")
 
 
 def _env():
     stores = InMemoryStores()
-    stores.add_character(PLAIN)
+    stores.add_persona(PLAIN)
     llm = MockLLMClient()
     return Engine(llm, stores, EngineSettings()), stores, llm
 
 
 async def _say(engine, text, minutes=1, user=USER, **kwargs):
-    turn = TurnInput(channel="cli", character_id="char_1", text=text)
+    turn = TurnInput(channel="cli", persona_id="char_1", text=text)
     return await engine.handle_turn(user, turn, NOW + timedelta(minutes=minutes), **kwargs)
 
 
@@ -85,7 +85,7 @@ def test_api_accepts_the_compose_parameter():
     from tests.test_simulate import AUTH, _client
 
     client = _client(settings=EngineSettings())
-    body = {"channel": "cli", "character_id": "char_1", "text": "今日は疲れた"}
+    body = {"channel": "cli", "persona_id": "char_1", "text": "今日は疲れた"}
     single = client.post("/v1/turns", json=body, params={"filter": "both"}, headers=AUTH).json()
     assert [a["variant"] for a in single["output"]["actions"]] == ["filtered"]
     two = client.post("/v1/turns", json=body, params={"compose": "two_stage", "filter": "both"}, headers=AUTH).json()

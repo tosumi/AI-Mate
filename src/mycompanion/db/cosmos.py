@@ -1,9 +1,9 @@
 """Cosmos DB のデータアクセス層(本体仕様書 §11.5.3、§13.4.6)。
 
 - 保存するのは `turns`、`emotion_events`、`security_events`(追記中心、TTL つき)。
-- パーティションキーは `/userId`。すべての項目に `userId` と `characterId` を持たせる。
-- **すべての読み書きで `user_id` と `character_id` の両方を必須にする。**
-  キャラクタの分離は、この層で強制する(ほかの経路で Cosmos DB に直接アクセスしない)。
+- パーティションキーは `/userId`。すべての項目に `userId` と `personaId` を持たせる。
+- **すべての読み書きで `user_id` と `persona_id` の両方を必須にする。**
+  ペルソナの分離は、この層で強制する(ほかの経路で Cosmos DB に直接アクセスしない)。
   例外は、アカウントの全データ削除と書き出しだけ(`delete_all_for_user` / `iter_all_for_user`)。
 """
 
@@ -28,14 +28,19 @@ def ttl_seconds(container: str, settings: EngineSettings) -> int:
     return int(getattr(settings, CONTAINERS[container])) * 24 * 60 * 60
 
 
+# 分離に使う項目の名前。名前を変えるときは、保存済みの文書の移行とあわせて、ここだけを変える(persona-terminology.md)
+USER_FIELD = "userId"  # パーティションキー
+SCOPE_FIELD = "personaId"
+
+
 class ScopeError(ValueError):
-    """user_id / character_id が指定されていないアクセス。"""
+    """user_id / persona_id が指定されていないアクセス。"""
 
 
-def _check_scope(user_id: uuid.UUID | None, character_id: str | None) -> tuple[str, str]:
-    if user_id is None or not character_id:
-        raise ScopeError("Cosmos DB へのアクセスには user_id と character_id の両方が必要です")
-    return str(user_id), character_id
+def _check_scope(user_id: uuid.UUID | None, persona_id: str | None) -> tuple[str, str]:
+    if user_id is None or not persona_id:
+        raise ScopeError("Cosmos DB へのアクセスには user_id と persona_id の両方が必要です")
+    return str(user_id), persona_id
 
 
 class ContainerLike(Protocol):
@@ -56,14 +61,14 @@ class EventStore:
         self._ttl_seconds = ttl_seconds
 
     async def put(
-        self, user_id: uuid.UUID, character_id: str, item: dict[str, Any]
+        self, user_id: uuid.UUID, persona_id: str, item: dict[str, Any]
     ) -> dict[str, Any]:
-        """項目を保存する。userId と characterId は、引数の値で必ず上書きする。"""
-        uid, cid = _check_scope(user_id, character_id)
+        """項目を保存する。userId と personaId は、引数の値で必ず上書きする。"""
+        uid, cid = _check_scope(user_id, persona_id)
         body = dict(item)
         body.setdefault("id", str(uuid.uuid4()))
-        body["userId"] = uid
-        body["characterId"] = cid
+        body[USER_FIELD] = uid
+        body[SCOPE_FIELD] = cid
         if self._ttl_seconds is not None:
             body.setdefault("ttl", self._ttl_seconds)
         return await self._container.upsert_item(body)
@@ -71,7 +76,7 @@ class EventStore:
     async def query(
         self,
         user_id: uuid.UUID,
-        character_id: str,
+        persona_id: str,
         where: str = "",
         parameters: dict[str, Any] | None = None,
         order_by: str = "",
@@ -81,34 +86,35 @@ class EventStore:
 
         `where` と `order_by` には、コード中の固定の文字列だけを渡す。値は `parameters` で渡す。
         """
-        uid, cid = _check_scope(user_id, character_id)
-        sql = "SELECT * FROM c WHERE c.userId = @userId AND c.characterId = @characterId"
+        uid, cid = _check_scope(user_id, persona_id)
+        # 項目の名前はコードの定数だけ(利用者の入力は入らない)
+        sql = f"SELECT * FROM c WHERE c.{USER_FIELD} = @userId AND c.{SCOPE_FIELD} = @scopeId"
         if where:
             sql += f" AND ({where})"
         if order_by:
             sql += f" ORDER BY {order_by}"
         if limit is not None:
             sql += f" OFFSET 0 LIMIT {int(limit)}"
-        params = [{"name": "@userId", "value": uid}, {"name": "@characterId", "value": cid}]
+        params = [{"name": "@userId", "value": uid}, {"name": "@scopeId", "value": cid}]
         for name, value in (parameters or {}).items():
             params.append({"name": f"@{name.lstrip('@')}", "value": value})
         async for item in self._container.query_items(sql, parameters=params, partition_key=uid):
             # 念のため、返ってきた項目のスコープも確認する(多重の防御)
-            if item.get("userId") == uid and item.get("characterId") == cid:
+            if item.get(USER_FIELD) == uid and item.get(SCOPE_FIELD) == cid:
                 yield item
 
-    async def delete(self, user_id: uuid.UUID, character_id: str, item_id: str) -> bool:
+    async def delete(self, user_id: uuid.UUID, persona_id: str, item_id: str) -> bool:
         """スコープ内の項目を1件削除する。スコープ外・存在しない場合は False。"""
-        uid, _ = _check_scope(user_id, character_id)
+        uid, _ = _check_scope(user_id, persona_id)
         found = False
-        async for _ in self.query(user_id, character_id, "c.id = @id", {"id": item_id}):
+        async for _ in self.query(user_id, persona_id, "c.id = @id", {"id": item_id}):
             found = True
         if not found:
             return False
         await self._container.delete_item(item_id, partition_key=uid)
         return True
 
-    # --- アカウント単位の処理(キャラクタをまたぐ。削除と書き出しのためだけに使う) ---
+    # --- アカウント単位の処理(ペルソナをまたぐ。削除と書き出しのためだけに使う) ---
 
     async def iter_all_for_user(self, user_id: uuid.UUID) -> AsyncIterator[dict[str, Any]]:
         """ユーザーの全項目(データの書き出し用。§13.4.5)。会話の処理には使わない。"""
@@ -116,11 +122,11 @@ class EventStore:
             raise ScopeError("user_id が必要です")
         uid = str(user_id)
         async for item in self._container.query_items(
-            "SELECT * FROM c WHERE c.userId = @userId",
+            f"SELECT * FROM c WHERE c.{USER_FIELD} = @userId",
             parameters=[{"name": "@userId", "value": uid}],
             partition_key=uid,
         ):
-            if item.get("userId") == uid:
+            if item.get(USER_FIELD) == uid:
                 yield item
 
     async def delete_all_for_user(self, user_id: uuid.UUID) -> int:

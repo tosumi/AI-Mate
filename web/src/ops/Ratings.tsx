@@ -60,14 +60,14 @@ export function Ratings({ api }: { api: OpsApi }) {
           <table className="ops-table numeric">
             <thead>
               <tr>
-                <th scope="col">キャラクタ(版)</th><th scope="col">作り方</th><th scope="col">モデル</th><th scope="col">プロンプト</th><th scope="col">応答の種類</th>
+                <th scope="col">ペルソナ(版)</th><th scope="col">作り方</th><th scope="col">モデル</th><th scope="col">プロンプト</th><th scope="col">応答の種類</th>
                 <th scope="col">評価者</th><th scope="col">件数</th><th scope="col">総合</th><th scope="col">らしさ</th><th scope="col">自然さ</th><th scope="col">共感</th><th scope="col">低評価</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
-                  <td>{r.character_id}{r.character_version != null && ` (v${r.character_version})`}</td>
+                  <td>{r.persona_id}{r.persona_version != null && ` (v${r.persona_version})`}</td>
                   <td>{r.compose_mode ?? "—"}</td><td>{r.reply_model ?? "—"}</td><td>{r.reply_prompt_version ?? "—"}</td><td>{r.response_mode ?? "—"}</td>
                   <td>{r.raters}</td><td>{r.n}</td>
                   <td>{fmt(r.overall)}</td><td>{fmt(r.persona_fit)}</td><td>{fmt(r.naturalness)}</td><td>{fmt(r.empathy)}</td><td>{r.low ?? "—"}</td>

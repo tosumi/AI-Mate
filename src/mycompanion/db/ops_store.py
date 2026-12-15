@@ -2,7 +2,7 @@
 
 - 監査ログ: audit_logs に追記する。
 - 報告・監査ログの閲覧: 0021 の運営者用の関数(SECURITY DEFINER)だけを使う。
-- ガードレールの記録: 報告の対象のターンを、Cosmos DB から、そのユーザー・キャラクタの範囲で引く。
+- ガードレールの記録: 報告の対象のターンを、Cosmos DB から、そのユーザー・ペルソナの範囲で引く。
   ターンの記録には本文が含まれるので、返す項目は `ops.views` で選ぶ。
 """
 
@@ -71,12 +71,12 @@ class PgOperatorStore:
         return bool(row and row[0])
 
     async def turn_record(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, turn_no: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, turn_no: int
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         turns = [
             item
             async for item in self._cosmos.turns.query(
-                user_id, character_id, "c.sessionId = @sessionId AND c.turnNo = @turnNo",
+                user_id, persona_id, "c.sessionId = @sessionId AND c.turnNo = @turnNo",
                 {"sessionId": str(session_id), "turnNo": turn_no}, limit=1,
             )
         ]  # fmt: skip
@@ -85,7 +85,7 @@ class PgOperatorStore:
         findings = [
             item
             async for item in self._cosmos.security_events.query(
-                user_id, character_id, "c.turn_id = @turnId", {"turnId": turns[0]["id"]}, order_by="c.ts ASC"
+                user_id, persona_id, "c.turn_id = @turnId", {"turnId": turns[0]["id"]}, order_by="c.ts ASC"
             )
         ]
         return turns[0], findings
@@ -108,7 +108,7 @@ class PgOperatorStore:
 
 
 # ---------------------------------------------------------------------------
-# キャラクタの提出・公開(0022 の関数だけを使う。§15.1 の M10)
+# ペルソナの提出・公開(0022 の関数だけを使う。§15.1 の M10)
 # ---------------------------------------------------------------------------
 
 _DB_ERRORS = {
@@ -140,12 +140,12 @@ class PgPersonaStore:
         return [dict(zip(names, row, strict=True)) for row in rows]
 
     async def submit(
-        self, character_id: str, label: str, definition: dict[str, Any], row: dict[str, Any],
+        self, persona_id: str, label: str, definition: dict[str, Any], row: dict[str, Any],
         lint_json: list[dict[str, Any]], simulation: str, operator: str, now: datetime,
     ) -> uuid.UUID:  # fmt: skip
         rows = await self._call(
             "SELECT ops_submit_persona(%s, %s, %s, %s, %s, %s, %s, %s) AS id",
-            (character_id, label, Jsonb(definition), Jsonb(row), Jsonb(lint_json), simulation, operator, now),
+            (persona_id, label, Jsonb(definition), Jsonb(row), Jsonb(lint_json), simulation, operator, now),
         )
         return rows[0]["id"]
 
@@ -168,19 +168,19 @@ class PgPersonaStore:
         )
         return bool(rows[0]["ok"])
 
-    async def list_versions(self, character_id: str | None) -> list[dict[str, Any]]:
-        return await self._call("SELECT * FROM ops_list_persona_versions(%s)", (character_id,))
+    async def list_versions(self, persona_id: str | None) -> list[dict[str, Any]]:
+        return await self._call("SELECT * FROM ops_list_persona_versions(%s)", (persona_id,))
 
-    async def get_version(self, character_id: str, version: int) -> dict[str, Any] | None:
-        rows = await self._call("SELECT * FROM ops_get_persona_version(%s, %s)", (character_id, version))
+    async def get_version(self, persona_id: str, version: int) -> dict[str, Any] | None:
+        rows = await self._call("SELECT * FROM ops_get_persona_version(%s, %s)", (persona_id, version))
         return rows[0] if rows else None
 
-    async def rollback(self, character_id: str, label: str, operator: str, now: datetime) -> int:
+    async def rollback(self, persona_id: str, label: str, operator: str, now: datetime) -> int:
         rows = await self._call(
-            "SELECT ops_rollback_persona(%s, %s, %s, %s) AS version", (character_id, label, operator, now)
+            "SELECT ops_rollback_persona(%s, %s, %s, %s) AS version", (persona_id, label, operator, now)
         )
         return int(rows[0]["version"])
 
-    async def deprecate(self, character_id: str, operator: str, now: datetime) -> int:
-        rows = await self._call("SELECT ops_deprecate_persona(%s, %s, %s) AS n", (character_id, operator, now))
+    async def deprecate(self, persona_id: str, operator: str, now: datetime) -> int:
+        rows = await self._call("SELECT ops_deprecate_persona(%s, %s, %s) AS n", (persona_id, operator, now))
         return int(rows[0]["n"])

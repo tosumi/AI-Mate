@@ -1,4 +1,4 @@
-"""運営者の画面からのキャラクタの提出・公開と、実際のモデルでの試し(本体仕様書 §15.1 の M10 の手順4)。
+"""運営者の画面からのペルソナの提出・公開と、実際のモデルでの試し(本体仕様書 §15.1 の M10 の手順4)。
 
 設計者と承認者を分ける(提出した本人は承認できない)。操作は監査ログに残し、定義の本文は入れない。
 """
@@ -57,9 +57,9 @@ def env():
     return TestClient(create_app(deps)), audit, store
 
 
-def _definition(character_id: str = "my_char", version: str = "1.0.0", **changes) -> dict:
+def _definition(persona_id: str = "my_char", version: str = "1.0.0", **changes) -> dict:
     raw = pio.load_raw(pio.persona_path("sample_kamoku", ROOT))
-    return {**raw, "character_id": character_id, "version": version, "persona_prompt": "秘密の人格の指示QZX", **changes}
+    return {**raw, "persona_id": persona_id, "version": version, "persona_prompt": "秘密の人格の指示QZX", **changes}
 
 
 def _submit(client, who: str = "designer", **kw) -> str:
@@ -80,8 +80,8 @@ def test_designer_submits_and_a_different_approver_publishes(env):
     assert client.post(f"/ops/v1/personas/submissions/{submission_id}/approve", json={}, headers=_as("approver")).status_code == 422
     response = client.post(f"/ops/v1/personas/submissions/{submission_id}/approve", json={"notes": "頭打ちは意図どおり"}, headers=_as("approver"))
     assert response.status_code == 200 and response.json()["published_version"] == 1
-    (row,) = store.characters
-    assert (row["character_id"], row["version_label"], row["status"]) == ("my_char", "1.0.0", "published")
+    (row,) = store.personas
+    assert (row["persona_id"], row["version_label"], row["status"]) == ("my_char", "1.0.0", "published")
     assert "talkativeness" in row["traits_json"]  # CLI と同じ形の行(解決済みの値)
     assert store.reviews[-1]["reviewer"] == "oid-approver"
     # 二度は公開できない
@@ -92,8 +92,8 @@ def test_the_submitter_cannot_approve_even_with_both_roles(env):
     client, _, store = env
     submission_id = _submit(client, "both")
     response = client.post(f"/ops/v1/personas/submissions/{submission_id}/approve", json={"notes": "ok"}, headers=_as("both"))
-    assert response.status_code == 403 and store.characters == []
-    admin_submission = _submit(client, "admin", character_id="other_char")
+    assert response.status_code == 403 and store.personas == []
+    admin_submission = _submit(client, "admin", persona_id="other_char")
     assert client.post(f"/ops/v1/personas/submissions/{admin_submission}/approve", json={"notes": "ok"}, headers=_as("admin")).status_code == 403
 
 
@@ -105,13 +105,13 @@ def test_versions_must_increase_and_rollback_and_deprecate(env):
     stale = _submit(client, version="1.0.5")
     assert client.post(f"/ops/v1/personas/submissions/{stale}/approve", json={"notes": "ok"}, headers=_as("approver")).status_code == 409
 
-    characters = client.get("/ops/v1/personas", headers=_as("designer")).json()["characters"]
-    assert [v["version_label"] for v in characters[0]["versions"]] == ["1.1.0", "1.0.0"]
+    personas = client.get("/ops/v1/personas", headers=_as("designer")).json()["personas"]
+    assert [v["version_label"] for v in personas[0]["versions"]] == ["1.1.0", "1.0.0"]
     assert client.get("/ops/v1/personas/my_char/diff", params={"first": 1, "second": 2}, headers=_as("designer")).status_code == 200
 
     assert client.post("/ops/v1/personas/my_char/rollback", json={"to": "1.0.0"}, headers=_as("designer")).status_code == 403
     assert client.post("/ops/v1/personas/my_char/rollback", json={"to": "1.0.0"}, headers=_as("approver")).json() == {"published_version": 1}
-    assert {(c["version"], c["status"]) for c in store.characters} == {(1, "published"), (2, "deprecated")}
+    assert {(c["version"], c["status"]) for c in store.personas} == {(1, "published"), (2, "deprecated")}
     assert client.post("/ops/v1/personas/my_char/deprecate", headers=_as("approver")).json() == {"deprecated": 1}
 
 
@@ -122,7 +122,7 @@ def test_reject_needs_a_reason(env):
     assert client.post(f"/ops/v1/personas/submissions/{sid}/reject", json={"notes": "口調が強すぎる"}, headers=_as("approver")).status_code == 200
     assert client.post(f"/ops/v1/personas/submissions/{sid}/approve", json={"notes": "x"}, headers=_as("approver")).status_code == 409
     detail = client.get(f"/ops/v1/personas/submissions/{sid}", headers=_as("designer")).json()
-    assert detail["status"] == "rejected" and detail["notes"] == "口調が強すぎる" and store.characters == []
+    assert detail["status"] == "rejected" and detail["notes"] == "口調が強すぎる" and store.personas == []
 
 
 def test_definitions_with_errors_cannot_be_submitted(env):
@@ -152,7 +152,7 @@ def test_user_authored_forbidden_instructions_cannot_be_submitted(env, field, te
     assert inspection["ok"] is False and inspection["blocking"]
     assert any(f["code"] == "E05" for f in inspection["findings"])
     response = client.post("/ops/v1/personas/submissions", json={"definition": definition}, headers=_as("designer"))
-    assert response.status_code == 422 and store.characters == []
+    assert response.status_code == 422 and store.personas == []
 
 
 @pytest.mark.parametrize("role", ["support", "auditor"])
@@ -175,7 +175,7 @@ def test_operations_are_audited_with_their_results_but_not_the_definition_text(e
         ("persona_approve", "requested", "oid-approver"), ("persona_approve", "done", "oid-approver"),
     ]
     submitted = next(e for e in audit.entries if e.action == "persona_submit")
-    assert submitted.details == {"character_id": "my_char", "version_label": "1.0.0", "outcome": "requested"}
+    assert submitted.details == {"persona_id": "my_char", "version_label": "1.0.0", "outcome": "requested"}
     assert "QZX" not in str([vars(e) for e in audit.entries])
 
 
@@ -212,7 +212,7 @@ def test_persona_functions_are_definer_functions_granted_only_to_the_app_role():
     for name in names:
         assert re.search(rf"REVOKE ALL ON FUNCTION {name}\(.*\) FROM PUBLIC;", sql)
         assert re.search(rf"GRANT EXECUTE ON FUNCTION {name}\(.*\) TO mycompanion_app;", sql)
-    # アプリのロールに、キャラクタ・提出の表を直接は変えさせない
+    # アプリのロールに、ペルソナ・提出の表を直接は変えさせない
     assert "GRANT INSERT" not in sql and "GRANT UPDATE" not in sql
     assert "p_operator = s.submitted_by" in sql  # 保存先でも、提出した本人の承認を止める
 

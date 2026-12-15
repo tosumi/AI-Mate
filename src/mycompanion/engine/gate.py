@@ -55,7 +55,7 @@ class GateInput:
     safety_exempt: bool  # user_safety_state の免除期間中(R6)
     silence_enabled: bool  # ユーザー設定(R7)
     state_unknown: bool  # 感情推定や状態の取得に失敗した(R8)
-    negative_act: bool = False  # キャラクタに向けた敵意を受けた直後(R9)
+    negative_act: bool = False  # ペルソナに向けた敵意を受けた直後(R9)
     max_consecutive: int = MAX_CONSECUTIVE_SILENCE  # 人格の silence_policy.max_consecutive(0〜2)
 
     # ソフトスコアに使う

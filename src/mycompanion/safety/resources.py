@@ -32,7 +32,7 @@ RESOURCES_JA = [
 ]
 EMERGENCY_JA = "いますぐ命の危険があるときは、119番(救急)か110番(警察)に電話してください。"
 HEADER_JA = "つらい気持ちを、専門の相談員に話せる窓口があります。"
-FOOTER_JA = "このキャラクタは AI で、専門の相談員ではありません。"
+FOOTER_JA = "このペルソナは AI で、専門の相談員ではありません。"
 
 
 def crisis_notice(under_18: bool) -> str:

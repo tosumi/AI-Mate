@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { mockApi, normalReply } from "./mockApi";
 
-test("ページやキャラクタを切り替えても、会話が残る", async ({ page }) => {
+test("ページやペルソナを切り替えても、会話が残る", async ({ page }) => {
   await mockApi(page, (text) => ({ events: normalReply(`「${text}」の返事`) }), { consented: true });
   await page.goto("/chat");
   await page.getByRole("button", { name: "メールでサインイン" }).click();
@@ -20,14 +20,14 @@ test("ページやキャラクタを切り替えても、会話が残る", async
   await expect(chat.getByText("「こんにちは」の返事")).toBeVisible();
   await expect(chat.getByLabel("メッセージ")).toHaveValue("書きかけ");
 
-  // キャラクタを切り替えて戻っても、それぞれの会話が残る
-  await chat.getByLabel("キャラクタ").selectOption("sample_kamoku");
+  // ペルソナを切り替えて戻っても、それぞれの会話が残る
+  await chat.getByLabel("ペルソナ").selectOption("sample_kamoku");
   await expect(chat.getByText("「こんにちは」の返事")).toHaveCount(0);
-  await chat.getByLabel("キャラクタ").selectOption("sample_oshaberi");
+  await chat.getByLabel("ペルソナ").selectOption("sample_oshaberi");
   await expect(chat.getByText("「こんにちは」の返事")).toBeVisible();
 });
 
-test("会話と記憶で、同じキャラクタを開く(どちらで切り替えても、もう一方も同じキャラクタになる)", async ({ page }) => {
+test("会話と記憶で、同じペルソナを開く(どちらで切り替えても、もう一方も同じペルソナになる)", async ({ page }) => {
   // 2026-12-01 のユーザーの指示
   const recorded = await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true });
   await page.goto("/chat");
@@ -35,16 +35,16 @@ test("会話と記憶で、同じキャラクタを開く(どちらで切り替�
   const chat = page.getByRole("region", { name: "会話" });
   const memories = page.getByRole("region", { name: "記憶" });
 
-  // 会話で切り替える → 記憶も同じキャラクタ
-  await chat.getByLabel("キャラクタ").selectOption("sample_kamoku");
+  // 会話で切り替える → 記憶も同じペルソナ
+  await chat.getByLabel("ペルソナ").selectOption("sample_kamoku");
   await page.getByRole("button", { name: "記憶" }).click();
-  await expect(memories.getByLabel("キャラクタ")).toHaveValue("sample_kamoku");
-  await expect.poll(() => recorded.calls.some((c) => c.startsWith("GET /v1/memory") && c.includes("character_id=sample_kamoku"))).toBe(true);
+  await expect(memories.getByLabel("ペルソナ")).toHaveValue("sample_kamoku");
+  await expect.poll(() => recorded.calls.some((c) => c.startsWith("GET /v1/memory") && c.includes("persona_id=sample_kamoku"))).toBe(true);
 
-  // 記憶で切り替える → 会話も同じキャラクタ
-  await memories.getByLabel("キャラクタ").selectOption("sample_oshaberi");
+  // 記憶で切り替える → 会話も同じペルソナ
+  await memories.getByLabel("ペルソナ").selectOption("sample_oshaberi");
   await page.getByRole("button", { name: "会話" }).click();
-  await expect(chat.getByLabel("キャラクタ")).toHaveValue("sample_oshaberi");
+  await expect(chat.getByLabel("ペルソナ")).toHaveValue("sample_oshaberi");
 });
 
 test("記憶・設定は、会話の画面が出たあと、裏で先に読み込んでおく", async ({ page }) => {
@@ -56,7 +56,7 @@ test("記憶・設定は、会話の画面が出たあと、裏で先に読み�
   await expect(page.getByText("ユーザーはトモと呼ばれたい")).toBeVisible(); // 「読み込んでいます」を待たない
 });
 
-test("再表示すると、見ていたページとキャラクタに戻り、いまの会話の続きを読み直す", async ({ page }) => {
+test("再表示すると、見ていたページとペルソナに戻り、いまの会話の続きを読み直す", async ({ page }) => {
   await mockApi(page, () => ({ events: normalReply("やあ") }), {
     consented: true,
     conversation: {
@@ -72,7 +72,7 @@ test("再表示すると、見ていたページとキャラクタに戻り、�
   await page.goto("/chat");
   await page.getByRole("button", { name: "メールでサインイン" }).click();
   const chat = page.getByRole("region", { name: "会話" });
-  await chat.getByLabel("キャラクタ").selectOption("sample_kamoku");
+  await chat.getByLabel("ペルソナ").selectOption("sample_kamoku");
   await expect(chat.getByText("傘、持っていった?")).toBeVisible();
   await page.getByRole("button", { name: "設定" }).click();
 
@@ -81,14 +81,14 @@ test("再表示すると、見ていたページとキャラクタに戻り、�
   await page.getByRole("button", { name: "メールでサインイン" }).click();
   await expect(page.getByRole("region", { name: "設定" })).toBeVisible(); // 見ていたページ
   await page.getByRole("button", { name: "会話" }).click();
-  await expect(chat.getByLabel("キャラクタ")).toHaveValue("sample_kamoku"); // 開いていたキャラクタ
+  await expect(chat.getByLabel("ペルソナ")).toHaveValue("sample_kamoku"); // 開いていたペルソナ
   await expect(chat.getByText("今日は雨だね")).toBeVisible(); // 会話の続き(サーバーから)
   await expect(chat.getByText("傘、持っていった?")).toBeVisible();
   // 読み直した応答にも、報告ができる(ターン番号つき)
   await expect(chat.getByRole("button", { name: "報告" }).first()).toBeVisible();
 });
 
-test("ページの見出しは画面に出さず、キャラクタの選択の行は、スクロールしてもメニューのすぐ下に残る", async ({ page }) => {
+test("ページの見出しは画面に出さず、ペルソナの選択の行は、スクロールしてもメニューのすぐ下に残る", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 });
   await mockApi(page, () => ({ events: normalReply("長めの返事です。".repeat(15)) }), { consented: true });
   await page.goto("/chat");
@@ -99,7 +99,7 @@ test("ページの見出しは画面に出さず、キャラクタの選択の�
   for (let i = 1; i <= 3; i += 1) {
     await chat.getByRole("textbox", { name: "メッセージ" }).fill(`${i}回目`);
     await chat.getByRole("button", { name: "送信" }).click();
-    await expect(chat.locator(".bubble.character")).toHaveCount(i);
+    await expect(chat.locator(".bubble.persona")).toHaveCount(i);
   }
   const stuck = async (bar: import("@playwright/test").Locator) => {
     const header = await page.locator(".app-header").boundingBox();
@@ -109,7 +109,7 @@ test("ページの見出しは画面に出さず、キャラクタの選択の�
   await page.mouse.wheel(0, 2000);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
   await expect.poll(() => stuck(chat.locator(".page-bar"))).toBe(true);
-  await expect(chat.getByLabel("キャラクタ")).toBeInViewport();
+  await expect(chat.getByLabel("ペルソナ")).toBeInViewport();
 
   // 設定・記憶・アカウント: 見出しは画面に出ない(読み上げ用には残る)
   for (const name of ["設定", "記憶", "アカウント"]) {
@@ -118,10 +118,10 @@ test("ページの見出しは画面に出さず、キャラクタの選択の�
     await expect(region).toBeVisible();
     await expect(region.getByRole("heading", { name, level: 1 })).not.toBeInViewport();
   }
-  // 記憶: キャラクタの選択の行から始まり、スクロールしても残る
+  // 記憶: ペルソナの選択の行から始まり、スクロールしても残る
   await page.getByRole("navigation", { name: "画面" }).getByRole("button", { name: "記憶" }).click();
   const memories = page.getByRole("region", { name: "記憶" });
-  await expect(memories.getByLabel("キャラクタ")).toBeInViewport();
+  await expect(memories.getByLabel("ペルソナ")).toBeInViewport();
 });
 
 test("ログインした最初の画面に、終わった会話も含めて、これまでの会話を表示する", async ({ page }) => {

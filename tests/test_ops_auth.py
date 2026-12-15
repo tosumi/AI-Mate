@@ -105,7 +105,7 @@ def test_config_is_optional_but_not_partial():
 
 
 def test_role_grants_match_the_spec_table():
-    # 仕様書 §15.1 の M9 の表(M10 でキャラクタの設計・公開を追加)と同じであること(表を変えたら、ここも変える)
+    # 仕様書 §15.1 の M9 の表(M10 でペルソナの設計・公開を追加)と同じであること(表を変えたら、ここも変える)
     expected = {
         Role.DESIGNER: {"view_self", "view_ratings", "view_personas", "submit_personas", "preview_personas"},
         Role.APPROVER: {"view_self", "view_ratings", "view_personas", "publish_personas", "preview_personas"},
@@ -196,7 +196,7 @@ def test_missing_invalid_or_general_user_tokens_are_rejected_and_audited(ops, he
 
 def test_operator_tokens_are_not_accepted_by_the_general_user_api(ops):
     client, _ = ops
-    assert client.get("/v1/characters", headers=_bearer("tok-admin")).status_code == 401
+    assert client.get("/v1/personas", headers=_bearer("tok-admin")).status_code == 401
 
 
 def test_nothing_happens_when_the_audit_log_cannot_be_written(ops):

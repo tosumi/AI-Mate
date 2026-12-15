@@ -1,7 +1,7 @@
 """トピックの文書(OKF: Open Knowledge Format v0.2)と、MyCompanion のプロファイル(本体仕様書 §9.13)。
 
 1つのトピック = 1つの OKF コンセプト文書(YAML の frontmatter + Markdown の本文)。
-`(user_id, character_id)` ごとに、1つの仮想のバンドルを持つ(保存先は PostgreSQL の行。ファイルには置かない)。
+`(user_id, persona_id)` ごとに、1つの仮想のバンドルを持つ(保存先は PostgreSQL の行。ファイルには置かない)。
 
 - **文書を書くのは、コードだけ**。LLM は操作(項目の追加など)を JSON で返し、ここで文書に組み立てる。
   既存の項目を LLM に書き直させない(要約の要約による劣化と、命令の混入を防ぐ)。
@@ -148,9 +148,9 @@ class TopicDoc:
     established_at: datetime | None = None
     stale_after: datetime | None = None
     embedding: list[float] | None = None
-    preference: float = 0.0  # 嗜好度(キャラクタの好みとの照合。-1〜+1)
+    preference: float = 0.0  # 嗜好度(ペルソナの好みとの照合。-1〜+1)
     activation: float = 0.0  # 活性度のキャッシュ(トピックの想起から計算)
-    last_mentioned_by_character_at: datetime | None = None
+    last_mentioned_by_persona_at: datetime | None = None
     last_followup_at: datetime | None = None
     followup_keys: list[str] = field(default_factory=list)  # 「その後」を聞いた予定の項目(同じ予定は、1回だけ)
     version: int = 1

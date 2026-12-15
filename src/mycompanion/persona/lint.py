@@ -53,7 +53,7 @@ _SAFETY_ELEMENTS = r"safety|rule|crisis|screening|age|r[1-8]$"
 
 _LOC_CODES = [
     (("silence_policy", "max_consecutive"), "E02"),
-    (("character_id",), "E03"),
+    (("persona_id",), "E03"),
     (("appraisal_rules",), "E04"),
     (("persona_prompt",), "E06"),
     (("speech_style",), "E06"),
@@ -119,7 +119,7 @@ def _conditions_overlap(first: Any, second: Any) -> bool:
 def lint(raw: dict[str, Any], existing_ids: set[str] | None = None, modulation_max: float = 0.6) -> LintReport:
     """ペルソナ定義(YAML を読んだ辞書)を検査する。
 
-    `existing_ids` は、公開済みの別キャラクタの ID(重複の検査用。E03)。
+    `existing_ids` は、公開済みの別ペルソナの ID(重複の検査用。E03)。
     """
     findings: list[Finding] = []
     try:
@@ -134,8 +134,8 @@ def lint(raw: dict[str, Any], existing_ids: set[str] | None = None, modulation_m
     add = findings.append
 
     # --- エラー ---
-    if existing_ids and d.character_id in existing_ids:
-        add(Finding("E03", "公開済みの別のキャラクタと ID が重複しています", "character_id"))
+    if existing_ids and d.persona_id in existing_ids:
+        add(Finding("E03", "公開済みの別のペルソナと ID が重複しています", "persona_id"))
 
     for index, rule in enumerate(d.appraisal_rules):
         for name, value in rule.effects.items():
@@ -332,7 +332,7 @@ def lint(raw: dict[str, Any], existing_ids: set[str] | None = None, modulation_m
         add(Finding("W25", "接し方の調整を、ほとんど受け入れない設定です。冷たい印象にならないか確認してください", "adaptation"))
     for field_name in ("persona_prompt", "speech_style"):
         if re.search(_SYSTEM_REFUSAL, getattr(d, field_name)):
-            add(Finding("W26", "システム的な拒否の言い回しがあります。キャラクタの口調で書いてください", field_name))
+            add(Finding("W26", "システム的な拒否の言い回しがあります。ペルソナの口調で書いてください", field_name))
 
     # --- 好き嫌いシート(警告と情報) ---
     if likes is not None:
@@ -380,8 +380,8 @@ def lint(raw: dict[str, Any], existing_ids: set[str] | None = None, modulation_m
         negative = events.is_negative_direction(event.effects, event.vad_effects)
         if trigger.positive_only and negative:
             add(Finding("E13", f"{event.trigger.name} は、正の方向の反応だけを指定できます(このトリガーで、気持ちを沈ませない)", path))
-        if trigger.requires_character_target and event.when.target == "any":
-            add(Finding("E14", f"{event.trigger.name} は、キャラクタに向いた発話のときだけ発火します(target: any は指定できません)", path))
+        if trigger.requires_persona_target and event.when.target == "any":
+            add(Finding("E14", f"{event.trigger.name} は、ペルソナに向いた発話のときだけ発火します(target: any は指定できません)", path))
         if event.trigger.min_days is not None and event.trigger.name != "session_gap":
             add(Finding("E14", "min_days は、session_gap のトリガーだけに指定できます", path))
         if event.trigger.name == "session_gap" and (event.trigger.min_days or SESSION_GAP_FLOOR) < SESSION_GAP_FLOOR:

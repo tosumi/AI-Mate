@@ -1,6 +1,6 @@
 """関係値(本体仕様書 §6.2、§7.1)。
 
-キャラクタから見た、特定のユーザーへの関係の度合い(-20〜+20)。
+ペルソナから見た、特定のユーザーへの関係の度合い(-20〜+20)。
 会話の積み重ねで、ゆっくり変化させる。1ターンで大きく動かさない。
 
 更新の要因と変化量は初期案で、実データをもとに調整する(§16)。
@@ -16,8 +16,8 @@ from mycompanion.emotion.models import EmotionEstimate
 R_MIN, R_MAX = -20.0, 20.0
 
 # 変化量の係数(初期案)
-GAIN_POSITIVE = 0.3  # ユーザーの好意・感謝(キャラクタに向いたもの)
-GAIN_NEGATIVE = 0.5  # キャラクタに向けた怒り・侮辱・拒絶
+GAIN_POSITIVE = 0.3  # ユーザーの好意・感謝(ペルソナに向いたもの)
+GAIN_NEGATIVE = 0.5  # ペルソナに向けた怒り・侮辱・拒絶
 DELTA_NEW_DAY = 0.1  # 日をまたいだ交流の継続
 EMOTION_THRESHOLD = 0.4  # これ未満の感情では、関係値を動かさない
 
@@ -89,9 +89,9 @@ def update(
         positive = (categories.joy + categories.trust) / 2
         negative = max(categories.anger, categories.disgust)
         if negative >= EMOTION_THRESHOLD and negative >= positive:
-            reasons.append(("anger_at_character", -GAIN_NEGATIVE * negative * estimate.confidence))
+            reasons.append(("anger_at_persona", -GAIN_NEGATIVE * negative * estimate.confidence))
         elif positive >= EMOTION_THRESHOLD and estimate.vad.valence > 0:
-            reasons.append(("affection_to_character", GAIN_POSITIVE * positive * estimate.confidence))
+            reasons.append(("affection_to_persona", GAIN_POSITIVE * positive * estimate.confidence))
     if new_day:
         reasons.append(("continued_interaction", DELTA_NEW_DAY))
 

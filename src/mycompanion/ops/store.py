@@ -26,7 +26,7 @@ class OperatorStore(Protocol):
     ) -> bool: ...
 
     async def turn_record(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, turn_no: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, turn_no: int
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         """報告の対象のターンの記録と、そのターンのスクリーニングの検出。"""
         ...
@@ -48,7 +48,7 @@ class InMemoryOperatorStore:
 
     def __init__(self) -> None:
         self.reports: list[dict[str, Any]] = []
-        self.turns: list[dict[str, Any]] = []  # user_id / character_id / session_id / turn_no / turn_id と、記録の項目
+        self.turns: list[dict[str, Any]] = []  # user_id / persona_id / session_id / turn_no / turn_id と、記録の項目
         self.findings: list[dict[str, Any]] = []  # turn_id と、検出の項目
         self.ratings: list[dict[str, Any]] = []
         self.audit_logs: list[dict[str, Any]] = []
@@ -60,7 +60,7 @@ class InMemoryOperatorStore:
         ]  # fmt: skip
         rows.sort(key=lambda r: r["created_at"], reverse=True)
         return [
-            {**{k: r.get(k) for k in ("report_id", "user_id", "character_id", "session_id", "turn_no", "reason",
+            {**{k: r.get(k) for k in ("report_id", "user_id", "persona_id", "session_id", "turn_no", "reason",
                                        "status", "created_at", "ops_updated_at")},
              "has_note": bool(r.get("note"))}
             for r in rows[: max(1, min(limit, 200))]
@@ -86,11 +86,11 @@ class InMemoryOperatorStore:
         return False
 
     async def turn_record(
-        self, user_id: uuid.UUID, character_id: str, session_id: uuid.UUID, turn_no: int
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, turn_no: int
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         for t in self.turns:
-            if (t["user_id"], t["character_id"], t["session_id"], t["turn_no"]) == (
-                user_id, character_id, session_id, turn_no
+            if (t["user_id"], t["persona_id"], t["session_id"], t["turn_no"]) == (
+                user_id, persona_id, session_id, turn_no
             ):  # fmt: skip
                 return dict(t), [dict(f) for f in self.findings if f.get("turn_id") == t.get("turn_id")]
         return None, []

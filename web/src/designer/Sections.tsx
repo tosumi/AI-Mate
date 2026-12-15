@@ -41,16 +41,16 @@ function Group({ title, children, hint, path }: { title: string; children: React
 // --- 基本 ------------------------------------------------------------------------------------
 
 function BasicSection({ def, edit }: SectionProps) {
-  const id = str(def.character_id);
+  const id = str(def.persona_id);
   return (
     <>
-      <Group title="キャラクタ">
-        <TextField label="キャラクタの ID(英数字と _)" value={id} maxLength={40} path="character_id" onChange={(v) => edit(["character_id"], v)}
+      <Group title="ペルソナ">
+        <TextField label="ペルソナの ID(英数字と _)" value={id} maxLength={40} path="persona_id" onChange={(v) => edit(["persona_id"], v)}
           hint={id.startsWith(SAMPLE_PREFIX) ? "サンプルの ID です。保存するときは、自分の ID に変えてください。" : undefined} />
         <TextField label="名前" value={str(def.name)} maxLength={40} path="name" onChange={(v) => edit(["name"], v)} />
         <TextField label="版(X.Y.Z)" value={str(def.version)} maxLength={20} path="version" onChange={(v) => edit(["version"], v)} />
       </Group>
-      <Group path="concept" title="コンセプト" hint="設計のメモです(キャラクタの動きには使いません)。">
+      <Group path="concept" title="コンセプト" hint="設計のメモです(ペルソナの動きには使いません)。">
         {CONCEPT_FIELDS.map(([key, label]) => (
           <TextField key={key} label={label} value={str(getIn(def, ["concept", key]))} maxLength={200} path={`concept.${key}`} onChange={(v) => edit(["concept", key], v)} />
         ))}
@@ -72,7 +72,7 @@ function TypeSection({ def, edit, choices, api }: SectionProps) {
   };
   return (
     <>
-      <Group path="base_personality" title="性格タイプの決め方" hint="性格タイプは、キャラクタの設計のための分類です(人の性格の診断ではありません)。">
+      <Group path="base_personality" title="性格タイプの決め方" hint="性格タイプは、ペルソナの設計のための分類です(人の性格の診断ではありません)。">
         <div className="dz-choices" role="radiogroup" aria-label="性格タイプの決め方">
           {[["preset", "プリセットから選ぶ"], ["quiz", "質問に答えて決める"], ["custom", "軸を自分で決める"]].map(([value, label]) => (
             <label key={value} className="dz-radio">
@@ -92,7 +92,7 @@ function TypeSection({ def, edit, choices, api }: SectionProps) {
         </Group>
       )}
       {source === "quiz" && (
-        <Group path="base_personality.quiz" title="診断" hint="想定するキャラクタについて答えてください(あなた自身についてではありません)。">
+        <Group path="base_personality.quiz" title="診断" hint="想定するペルソナについて答えてください(あなた自身についてではありません)。">
           <QuizPanel api={api} onAdopt={(value) => edit(["base_personality"], value)} />
         </Group>
       )}
@@ -235,7 +235,7 @@ function LikesSection({ def, edit, choices }: SectionProps) {
               )}
               {liked && likedItem?.involvement && (
                 <Select label="反応する場面" value={str(liked.scope) || "any"}
-                  options={[{ value: "any", label: "いつでも" }, { value: "with_character", label: "ユーザーとキャラクタの間の行為のとき" }]}
+                  options={[{ value: "any", label: "いつでも" }, { value: "with_character", label: "ユーザーとペルソナの間の行為のとき" }]}
                   onChange={(v) => set("liked", c.id, { ...liked, scope: v })} />
               )}
             </div>
@@ -310,7 +310,7 @@ function EventsSection({ def, edit, choices }: SectionProps) {
   };
   return (
     <>
-      <p className="dz-hint">ユーザーの発話(感謝・謝罪・称賛など)や、久しぶりの会話への、キャラクタの感情の反応です(30件まで)。</p>
+      <p className="dz-hint">ユーザーの発話(感謝・謝罪・称賛など)や、久しぶりの会話への、ペルソナの感情の反応です(30件まで)。</p>
       {rules.map((rule, index) => {
         const name = str(getIn(rule, ["trigger", "name"]));
         const trigger = choices.event_triggers.find((t) => t.name === name);
@@ -347,7 +347,7 @@ function TopicsSection({ def, edit, choices }: SectionProps) {
   const prefs = (def.preferences as Record<string, unknown>[] | undefined) ?? [];
   return (
     <>
-      <Group path="appraisal_rules" title="話題ルール" hint="好みカタログにない話題への反応です。話題が出たとき、キャラクタの感情がどう動くか。">
+      <Group path="appraisal_rules" title="話題ルール" hint="好みカタログにない話題への反応です。話題が出たとき、ペルソナの感情がどう動くか。">
         {rules.map((rule, index) => (
           <div key={index} className="dz-item" data-path={`appraisal_rules.${index}`}>
             <TextField label="話題" value={str(rule.topic)} maxLength={60} onChange={(v) => edit(["appraisal_rules", index, "topic"], v)} />

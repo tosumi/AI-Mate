@@ -15,7 +15,7 @@ async function talk(page: Page) {
   for (let i = 1; i <= 4; i += 1) {
     await page.getByRole("textbox", { name: "メッセージ" }).fill(`${i}回目の発言`);
     await page.getByRole("button", { name: "送信" }).click();
-    await expect(page.locator(".bubble.character")).toHaveCount(i);
+    await expect(page.locator(".bubble.persona")).toHaveCount(i);
     await expect(page.getByRole("button", { name: "報告" })).toHaveCount(i);
   }
   await expectClear(page);

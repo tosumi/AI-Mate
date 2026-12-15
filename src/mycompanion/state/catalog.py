@@ -1,6 +1,6 @@
 """好みカタログ(好き嫌いシートの選択肢。`likes-dislikes-sheet-review-rev3.md` §2)。
 
-キャラクタの「すきなもの・こと」「嫌いなもの・こと」は、ここから選ぶ(自由記述にしない)。
+ペルソナの「すきなもの・こと」「嫌いなもの・こと」は、ここから選ぶ(自由記述にしない)。
 選択肢を閉じることで、人の属性・集団、宗教行事、年齢制限のあるもの、恋愛的なもの、重い出来事、
 義務的な活動(仕事・勉強など)への好悪を、**選べないこと自体で防ぐ**。
 
@@ -8,7 +8,7 @@
 - 区分ごとに、好き・嫌いの選択肢は 16 ずつ(イベントは全17項目。誕生日会は好きのみ、周年祝いは嫌いのみ)。
 - 「照合のヒント」「照合しない例」は、文脈評価のプロンプトと、評価セットの両方に使う。
 - 項目を足す・表示名を変えるときは、`CATALOG_VERSION` を上げる。削除はせず、非推奨にする
-  (公開済みのキャラクタは、公開時に解決したルールのまま動く)。
+  (公開済みのペルソナは、公開時に解決したルールのまま動く)。
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class CatalogItem:
     exclude: tuple[str, ...] = ()  # 照合しない例
     likeable: bool = True
     dislikeable: bool = True
-    involvement: bool = False  # 関わり方の判定(ユーザーとキャラクタの間の行為か)を使う
+    involvement: bool = False  # 関わり方の判定(ユーザーとペルソナの間の行為か)を使う
 
     @property
     def category(self) -> str:
@@ -159,9 +159,9 @@ _ITEMS = (
 
 CATALOG: dict[str, CatalogItem] = {item.id: item for item in _ITEMS}
 
-# 嫌いに選んでも、ユーザーとキャラクタの間の行為(with_character)では発火させない項目。
-# 「おしゃべりが嫌い」なキャラクタが、ユーザーとの会話そのものに嫌悪を起こさないようにする(エンジンの固定の規則)
-NO_DISLIKE_WITH_CHARACTER = ("action.chatting",)
+# 嫌いに選んでも、ユーザーとペルソナの間の行為(with_character)では発火させない項目。
+# 「おしゃべりが嫌い」なペルソナが、ユーザーとの会話そのものに嫌悪を起こさないようにする(エンジンの固定の規則)
+NO_DISLIKE_WITH_PERSONA = ("action.chatting",)
 # 嫌いに選んだとき、表出でユーザーの好意を拒絶しないよう、Planner の avoid に加える項目
 AFFECTION_ITEMS = ("action.pat",)
 

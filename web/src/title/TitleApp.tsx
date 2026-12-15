@@ -42,11 +42,11 @@ export function TitleApp() {
         <nav className="title-entries" aria-label="入口">
           <a className="title-entry primary" href="/chat">
             <strong>チャット</strong>
-            <span>キャラクタと話す</span>
+            <span>ペルソナと話す</span>
           </a>
           <a className="title-entry" href="/designer">
             <strong>デザイナ</strong>
-            <span>キャラクタを作る</span>
+            <span>ペルソナを作る</span>
           </a>
         </nav>
         {message && <p role="alert" className="title-error">{message}</p>}

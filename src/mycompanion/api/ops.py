@@ -203,7 +203,7 @@ async def _record(request: Request, operator: Operator, action: str, details: di
 async def _persona_operation(
     request: Request, operator: Operator, action: str, details: dict[str, Any], run: Callable[[], Awaitable[Any]]
 ) -> Any:
-    """キャラクタの操作: 要求を操作の前に記録し(記録できなければ操作しない)、結果(済み・断った理由)も記録する。"""
+    """ペルソナの操作: 要求を操作の前に記録し(記録できなければ操作しない)、結果(済み・断った理由)も記録する。"""
     await _record(request, operator, action, {**details, "outcome": "requested"})
     try:
         result = await run()
@@ -261,7 +261,7 @@ def create_ops_router() -> APIRouter:
         turn, findings = None, []
         if row.get("session_id") is not None and row.get("turn_no") is not None:
             turn, findings = await store.turn_record(
-                row["user_id"], row["character_id"], row["session_id"], row["turn_no"]
+                row["user_id"], row["persona_id"], row["session_id"], row["turn_no"]
             )
         return views.report_detail(row, turn, findings)
 
@@ -336,14 +336,14 @@ def create_ops_router() -> APIRouter:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "運営者の機能は使えません")
         return await metrics.read(period)
 
-    # --- キャラクタの設計・公開(設計者・承認者・管理者。§15.1 の M10) -----------------------------
+    # --- ペルソナの設計・公開(設計者・承認者・管理者。§15.1 の M10) -----------------------------
 
     @router.get("/personas")
     async def personas(request: Request, _: Annotated[Operator, Depends(require(Permission.VIEW_PERSONAS))]) -> dict[str, Any]:
-        """キャラクタごとの版の一覧と、承認待ちの提出。"""
+        """ペルソナごとの版の一覧と、承認待ちの提出。"""
         publisher = _publisher(request)
         pending = await request.app.state.deps.ops_personas_store.list_submissions("pending", 100)
-        return {"characters": await publisher.versions(), "pending": [_plain(r) for r in pending]}
+        return {"personas": await publisher.versions(), "pending": [_plain(r) for r in pending]}
 
     @router.get("/personas/submissions")
     async def submissions(
@@ -385,7 +385,7 @@ def create_ops_router() -> APIRouter:
     ) -> dict[str, Any]:
         publisher = _publisher(request)
         details = {
-            "character_id": str(body.definition.get("character_id", ""))[:64],
+            "persona_id": str(body.definition.get("persona_id", ""))[:64],
             "version_label": str(body.definition.get("version", ""))[:20],
         }
         return await _persona_operation(
@@ -418,9 +418,9 @@ def create_ops_router() -> APIRouter:
 
     @router.get("/personas/scenarios")
     async def persona_scenarios(
-        request: Request, _: Annotated[Operator, Depends(require(Permission.PREVIEW_PERSONAS))], character_id: str | None = None
+        request: Request, _: Annotated[Operator, Depends(require(Permission.PREVIEW_PERSONAS))], persona_id: str | None = None
     ) -> dict[str, Any]:
-        return {"scenarios": scenario_list(character_id, request.app.state.deps.personas_root)}
+        return {"scenarios": scenario_list(persona_id, request.app.state.deps.personas_root)}
 
     @router.post("/personas/preview/chat")
     async def preview_chat(
@@ -450,36 +450,36 @@ def create_ops_router() -> APIRouter:
         except PersonaError as exc:
             raise _persona_error(exc) from None
 
-    @router.get("/personas/{character_id}/diff")
+    @router.get("/personas/{persona_id}/diff")
     async def persona_diff(
-        request: Request, character_id: str, first: int, second: int,
+        request: Request, persona_id: str, first: int, second: int,
         _: Annotated[Operator, Depends(require(Permission.VIEW_PERSONAS))],
     ) -> dict[str, Any]:
         try:
-            return {"changes": await _publisher(request).diff(character_id, first, second)}
+            return {"changes": await _publisher(request).diff(persona_id, first, second)}
         except PersonaError as exc:
             raise _persona_error(exc) from None
 
-    @router.post("/personas/{character_id}/rollback")
+    @router.post("/personas/{persona_id}/rollback")
     async def rollback_persona(
-        request: Request, character_id: str, body: RollbackBody,
+        request: Request, persona_id: str, body: RollbackBody,
         operator: Annotated[Operator, Depends(require(Permission.PUBLISH_PERSONAS))],
     ) -> dict[str, Any]:
         publisher = _publisher(request)
         version = await _persona_operation(
-            request, operator, "persona_rollback", {"character_id": character_id[:64], "version_label": body.to},
-            lambda: publisher.rollback(character_id, body.to, operator.principal.object_id, datetime.now(UTC)),
+            request, operator, "persona_rollback", {"persona_id": persona_id[:64], "version_label": body.to},
+            lambda: publisher.rollback(persona_id, body.to, operator.principal.object_id, datetime.now(UTC)),
         )  # fmt: skip
         return {"published_version": version}
 
-    @router.post("/personas/{character_id}/deprecate")
+    @router.post("/personas/{persona_id}/deprecate")
     async def deprecate_persona(
-        request: Request, character_id: str, operator: Annotated[Operator, Depends(require(Permission.PUBLISH_PERSONAS))]
+        request: Request, persona_id: str, operator: Annotated[Operator, Depends(require(Permission.PUBLISH_PERSONAS))]
     ) -> dict[str, Any]:
         publisher = _publisher(request)
         count = await _persona_operation(
-            request, operator, "persona_deprecate", {"character_id": character_id[:64]},
-            lambda: publisher.deprecate(character_id, operator.principal.object_id, datetime.now(UTC)),
+            request, operator, "persona_deprecate", {"persona_id": persona_id[:64]},
+            lambda: publisher.deprecate(persona_id, operator.principal.object_id, datetime.now(UTC)),
         )  # fmt: skip
         return {"deprecated": count}
 

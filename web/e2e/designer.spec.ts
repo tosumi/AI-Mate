@@ -5,7 +5,7 @@ import { API } from "./mockApi";
 
 type Recorded = {
   checks: Record<string, unknown>[]; simulations: unknown[]; dumps: Record<string, unknown>[];
-  wizard: { character_id: string; name: string; answers: Record<string, unknown>; finish?: boolean }[];
+  wizard: { persona_id: string; name: string; answers: Record<string, unknown>; finish?: boolean }[];
 };
 
 const TYPES = [
@@ -15,7 +15,7 @@ const TYPES = [
 
 function definition(id: string, name: string): Record<string, unknown> {
   return {
-    schema_version: 1, character_id: id, version: "0.1.0", status: "draft", name, concept: { one_line: "" },
+    schema_version: 1, persona_id: id, version: "0.1.0", status: "draft", name, concept: { one_line: "" },
     persona_prompt: "静かに寄り添う。", speech_style: "短く話す。",
     base_personality: { type: "iclp", axes: { i: 0.8, a: 0.2, e: 0.2, f: 0.2 }, source: "preset", quiz: null },
     profile: { preset: null, deltas: {} }, overrides: {}, initial_relationship: 0,
@@ -53,15 +53,15 @@ export async function mockDesigner(page: Page): Promise<Recorded> {
           { id: "color.pink", category: "color", label: "ピンク", likeable: true, dislikeable: true, involvement: false, note: "" },
           { id: "hobby.reading", category: "hobby", label: "読書", likeable: true, dislikeable: true, involvement: false, note: "" },
         ] },
-        event_triggers: [{ name: "gratitude", kind: "act", label: "感謝された", positive_only: false, requires_character_target: false }],
+        event_triggers: [{ name: "gratitude", kind: "act", label: "感謝された", positive_only: false, requires_persona_target: false }],
       }));
     }
-    if (path === "/samples") return route.fulfill(json({ samples: [{ character_id: "sample_kamoku", name: "シズク" }] }));
+    if (path === "/samples") return route.fulfill(json({ samples: [{ persona_id: "sample_kamoku", name: "シズク" }] }));
     if (path === "/samples/sample_kamoku") {
       const def = definition("sample_kamoku", "シズク");
-      return route.fulfill(json({ character_id: "sample_kamoku", read_only: true, definition: def, yaml: JSON.stringify(def) }));
+      return route.fulfill(json({ persona_id: "sample_kamoku", read_only: true, definition: def, yaml: JSON.stringify(def) }));
     }
-    if (path === "/new") return route.fulfill(json({ definition: definition(body.character_id, body.name) }));
+    if (path === "/new") return route.fulfill(json({ definition: definition(body.persona_id, body.name) }));
     if (path === "/yaml/parse") return route.fulfill(json({ definition: JSON.parse(body.text) }));
     if (path === "/yaml/dump") {
       recorded.dumps.push(body.definition);
@@ -75,7 +75,7 @@ export async function mockDesigner(page: Page): Promise<Recorded> {
       return route.fulfill(json({
         ok: !bad,
         findings: bad ? [{ code: "E05", level: "error", message: "禁止された指示が含まれています", path: "persona_prompt" }] : [{ code: "W21", level: "warning", message: "頭打ちになります", path: "profile" }],
-        uses_sample_id: String(def.character_id).startsWith("sample_"),
+        uses_sample_id: String(def.persona_id).startsWith("sample_"),
         resolved: {
           type_id: "iclp", type_from_axes: "iclp", traits: { ...TYPES[0].defaults, talkativeness: Math.max(0, Math.min(1, 0.35 + delta)) }, defaults: TYPES[0].defaults,
           association: { association_ease: 0.4, topic_shift: 0.3 }, style_card: "短く要点を話す。", preferences: [],
@@ -94,7 +94,7 @@ export async function mockDesigner(page: Page): Promise<Recorded> {
         question: done ? null : { ...WIZARD_QUESTIONS[answered], text: WIZARD_QUESTIONS[answered].text.replace("{name}", body.name) },
       };
       if (!done) return route.fulfill(json(step));
-      const def = definition(body.character_id, body.name);
+      const def = definition(body.persona_id, body.name);
       return route.fulfill(json({ ...step, definition: def, acknowledged: [], defaulted: WIZARD_QUESTIONS.length - answered,
         check: { ok: true, findings: [{ code: "W21", level: "warning", message: "頭打ちになります", path: "profile.deltas.relationship_sensitivity" }], uses_sample_id: false, resolved: null } }));
     }
@@ -159,7 +159,7 @@ test("トップはデータの確認。新規作成 → ID と名前 → 作り�
   expect(recorded.wizard.at(-1)?.answers).toEqual({ co_role: "listener", i1: 5, lk_liked: { color: "color.pink" } });
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "YAML を保存" }).click();
-  expect((await download).suggestedFilename()).toBe("my_character.persona.yaml");
+  expect((await download).suggestedFilename()).toBe("my_persona.persona.yaml");
 
   // できあがりの画面: 「最後の質問に戻る」「最初からやり直す」があり、上の「新しく始める」は出さない
   await expect(page.getByRole("button", { name: "最後の質問に戻る" })).toBeVisible();
@@ -209,7 +209,7 @@ test("ウィザードの途中でデザイナに切り替えるときは、残�
   await page.getByRole("button", { name: "詳細設定(デザイナ)に切り替え" }).click();
   await page.getByRole("button", { name: "既定の回答で組み立てて、切り替える" }).click();
   await expect(page.getByRole("navigation", { name: "設定の項目" })).toBeVisible();
-  await expect(page.getByText("ミオ(my_character)", { exact: true })).toBeVisible();
+  await expect(page.getByText("ミオ(my_persona)", { exact: true })).toBeVisible();
   expect(recorded.wizard.at(-1)).toMatchObject({ finish: true, answers: { co_role: "friend" } });
 });
 
@@ -246,7 +246,7 @@ test("検査の結果(Exx・Wxx)を押すと、原因の設定の項目に移り
 
   // 下までスクロールしても、上部の帯(名前と ID、ボタン)は見えたまま
   await page.mouse.wheel(0, 3000);
-  await expect(page.getByText("ミオ(my_character)", { exact: true })).toBeInViewport();
+  await expect(page.getByText("ミオ(my_persona)", { exact: true })).toBeInViewport();
   await expect(page.getByRole("button", { name: "YAML を保存" })).toBeInViewport();
 
   // エラー E05(場所 persona_prompt)→「人格・話し方」の、性格ディレクティブの欄
@@ -272,7 +272,7 @@ test("デザイナからウィザードに切り替えるときは、ID と名�
   await page.getByRole("button", { name: "ウィザードに切り替え" }).click();
   await page.getByRole("button", { name: "設定を消して、ウィザードを始める" }).click();
   await expect(page.getByRole("group", { name: "ミオは、話し相手にとって、どんな存在ですか。" })).toBeVisible();
-  expect(recorded.wizard.at(-1)).toMatchObject({ character_id: "my_character", name: "ミオ", answers: {} });
+  expect(recorded.wizard.at(-1)).toMatchObject({ persona_id: "my_persona", name: "ミオ", answers: {} });
 });
 
 test("保存データの読み込み: サンプルは自分の ID と名前のコピーとして、作り方を選ばずにデザイナで開く", async ({ page }) => {
@@ -280,9 +280,9 @@ test("保存データの読み込み: サンプルは自分の ID と名前の�
   await signIn(page);
   await page.getByRole("button", { name: "シズクをコピーして開く" }).click();
   const dialog = page.getByRole("dialog", { name: "シズクをコピーして開く" });
-  await dialog.getByLabel("キャラクタの ID").fill("sample_x");
+  await dialog.getByLabel("ペルソナの ID").fill("sample_x");
   await expect(dialog.getByRole("button", { name: "コピーして開く" })).toBeDisabled();
-  await dialog.getByLabel("キャラクタの ID").fill("my_shizuku");
+  await dialog.getByLabel("ペルソナの ID").fill("my_shizuku");
   await dialog.getByLabel("名前").fill("シズカ");
   await dialog.getByRole("button", { name: "コピーして開く" }).click();
   await expect(page.getByText("シズカ(my_shizuku)", { exact: true })).toBeVisible();
@@ -294,7 +294,7 @@ test("保存データの読み込み: サンプルは自分の ID と名前の�
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "YAML を保存" }).click();
   expect((await download).suggestedFilename()).toBe("my_shizuku.persona.yaml");
-  expect(recorded.dumps.at(-1)).toMatchObject({ character_id: "my_shizuku", name: "シズカ" });
+  expect(recorded.dumps.at(-1)).toMatchObject({ persona_id: "my_shizuku", name: "シズカ" });
 });
 
 test("下書きは再読み込みで消えない。比較で、編集前との違いと、性格タイプどうしを見られる", async ({ page }) => {

@@ -2,40 +2,40 @@
 // 記憶の一覧・話題に出さない(mute)・削除と、トピック(話題ごとの経過)の一覧・mute・アーカイブ。
 
 import { useCallback, useEffect, useState } from "react";
-import type { Api, Character, Memory, Topic } from "./api";
+import type { Api, Persona, Memory, Topic } from "./api";
 import { useRefreshOnOpen } from "./useRefreshOnOpen";
 
 const TIERS: Record<string, string> = { short: "今日", medium: "最近", long: "長く覚えている" };
 
-// 選んでいるキャラクタは、会話の画面と共有する(App が持つ。2026-12-01 のユーザーの指示)
-type Props = { api: Api; active?: boolean; characterId: string; onCharacterChange: (id: string) => void };
+// 選んでいるペルソナは、会話の画面と共有する(App が持つ。2026-12-01 のユーザーの指示)
+type Props = { api: Api; active?: boolean; personaId: string; onPersonaChange: (id: string) => void };
 
-export function Memories({ api, active = true, characterId: selected, onCharacterChange }: Props) {
-  const [characters, setCharacters] = useState<Character[]>([]);
-  // 読み込んだ記憶とトピック(キャラクタごと。画面の中だけに持ち、ブラウザの保存領域には置かない)。
-  // 読み込みの順番が前後しても、ほかのキャラクタの記憶を表示しない
+export function Memories({ api, active = true, personaId: selected, onPersonaChange }: Props) {
+  const [personas, setPersonas] = useState<Persona[]>([]);
+  // 読み込んだ記憶とトピック(ペルソナごと。画面の中だけに持ち、ブラウザの保存領域には置かない)。
+  // 読み込みの順番が前後しても、ほかのペルソナの記憶を表示しない
   const [loaded, setLoaded] = useState<Record<string, { memories: Memory[]; topics: Topic[] }>>({});
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    api.characters().then(setCharacters, (e: Error) => setMessage(e.message));
+    api.personas().then(setPersonas, (e: Error) => setMessage(e.message));
   }, [api]);
 
-  // 会話の画面でまだ選んでいない(読み込み中など)ときは、一覧の最初のキャラクタを表示する
-  const characterId = characters.some((c) => c.character_id === selected) ? selected : (characters[0]?.character_id ?? "");
-  // 前のキャラクタの記憶を出したままにしない(初めて開くキャラクタは、読み終えるまで「読み込んでいます…」)
-  const memories = loaded[characterId]?.memories ?? null;
-  const topics = loaded[characterId]?.topics ?? [];
+  // 会話の画面でまだ選んでいない(読み込み中など)ときは、一覧の最初のペルソナを表示する
+  const personaId = personas.some((c) => c.persona_id === selected) ? selected : (personas[0]?.persona_id ?? "");
+  // 前のペルソナの記憶を出したままにしない(初めて開くペルソナは、読み終えるまで「読み込んでいます…」)
+  const memories = loaded[personaId]?.memories ?? null;
+  const topics = loaded[personaId]?.topics ?? [];
 
   const load = useCallback(async () => {
-    if (!characterId) return;
+    if (!personaId) return;
     try {
-      const [list, topicList] = await Promise.all([api.memories(characterId), api.topics(characterId)]);
-      setLoaded((all) => ({ ...all, [characterId]: { memories: list, topics: topicList.topics } }));
+      const [list, topicList] = await Promise.all([api.memories(personaId), api.topics(personaId)]);
+      setLoaded((all) => ({ ...all, [personaId]: { memories: list, topics: topicList.topics } }));
     } catch (e) {
       setMessage((e as Error).message);
     }
-  }, [api, characterId]);
+  }, [api, personaId]);
 
   useEffect(() => {
     void load();
@@ -57,17 +57,17 @@ export function Memories({ api, active = true, characterId: selected, onCharacte
 
   return (
     <section className="panel" aria-labelledby="memories-title">
-      {/* 見出しは読み上げ用に残し、画面には出さない。ページはキャラクタの選択から始める(2026-11-23 のユーザーの指示) */}
+      {/* 見出しは読み上げ用に残し、画面には出さない。ページはペルソナの選択から始める(2026-11-23 のユーザーの指示) */}
       <h1 id="memories-title" className="visually-hidden">記憶</h1>
       <div className="page-bar">
         <label>
-          キャラクタ{" "}
+          ペルソナ{" "}
           <select
-            value={characterId}
-            onChange={(e) => onCharacterChange(e.target.value)}
+            value={personaId}
+            onChange={(e) => onPersonaChange(e.target.value)}
           >
-            {characters.map((c) => (
-              <option key={c.character_id} value={c.character_id}>
+            {personas.map((c) => (
+              <option key={c.persona_id} value={c.persona_id}>
                 {c.name}
               </option>
             ))}
@@ -75,7 +75,7 @@ export function Memories({ api, active = true, characterId: selected, onCharacte
         </label>
       </div>
       <p className="hint">
-        会話から作られた記憶です。キャラクタは、これを手がかりに話します。「話題に出さない」にすると、キャラクタが自分からは持ち出しません。削除すると、元に戻せません。
+        会話から作られた記憶です。ペルソナは、これを手がかりに話します。「話題に出さない」にすると、ペルソナが自分からは持ち出しません。削除すると、元に戻せません。
       </p>
       {message && <p role="status">{message}</p>}
 
@@ -98,7 +98,7 @@ export function Memories({ api, active = true, characterId: selected, onCharacte
               <div className="actions">
                 <button
                   onClick={() =>
-                    act(() => api.setTopicMuted(characterId, topic.id, !topic.muted), topic.muted ? "話題に出してよいことにしました。" : "話題に出さないようにしました。")
+                    act(() => api.setTopicMuted(personaId, topic.id, !topic.muted), topic.muted ? "話題に出してよいことにしました。" : "話題に出さないようにしました。")
                   }
                 >
                   {topic.muted ? "話題に出してよい" : "話題に出さない"}
@@ -106,7 +106,7 @@ export function Memories({ api, active = true, characterId: selected, onCharacte
                 <button
                   onClick={() => {
                     if (window.confirm(`「${topic.title}」の経過を削除しますか。概要だけが残ります。`)) {
-                      void act(() => api.archiveTopic(characterId, topic.id), "削除しました(概要だけが残ります)。");
+                      void act(() => api.archiveTopic(personaId, topic.id), "削除しました(概要だけが残ります)。");
                     }
                   }}
                 >
@@ -139,7 +139,7 @@ export function Memories({ api, active = true, characterId: selected, onCharacte
               <div className="actions">
                 <button
                   onClick={() =>
-                    act(() => api.setMemoryMuted(characterId, memory.id, !memory.muted), memory.muted ? "話題に出してよいことにしました。" : "話題に出さないようにしました。")
+                    act(() => api.setMemoryMuted(personaId, memory.id, !memory.muted), memory.muted ? "話題に出してよいことにしました。" : "話題に出さないようにしました。")
                   }
                 >
                   {memory.muted ? "話題に出してよい" : "話題に出さない"}
@@ -147,7 +147,7 @@ export function Memories({ api, active = true, characterId: selected, onCharacte
                 <button
                   onClick={() => {
                     if (window.confirm("この記憶を削除しますか。元に戻せません。")) {
-                      void act(() => api.forgetMemory(characterId, memory.id), "削除しました。");
+                      void act(() => api.forgetMemory(personaId, memory.id), "削除しました。");
                     }
                   }}
                 >

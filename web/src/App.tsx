@@ -35,7 +35,7 @@ export function App() {
   const api = useMemo(() => (config && auth ? new Api(config.apiUrl, () => auth.token()) : null), [config, auth]);
   const [phase, setPhase] = useState<Phase>(configError ? "error" : "loading");
   // 見ていたページ(再表示のときに戻す。タブを閉じると消える)
-  // 上部のメニューの高さを測り、ページの固定の行(キャラクタの選択)をそのすぐ下に置く(画面の幅で折り返すと高さが変わる)
+  // 上部のメニューの高さを測り、ページの固定の行(ペルソナの選択)をそのすぐ下に置く(画面の幅で折り返すと高さが変わる)
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const header = headerRef.current;
@@ -56,12 +56,12 @@ export function App() {
     setTabState(next);
     remember("tab", next);
   };
-  // 会話と記憶で、同じキャラクタを開く(ページごとに別々に選ばない。2026-12-01 のユーザーの指示)。
-  // 会話の画面が、最初に開くキャラクタ(話しかけてきたキャラクタ・前に開いていたキャラクタ)を決める
-  const [characterId, setCharacterIdState] = useState("");
-  const setCharacterId = useCallback((id: string) => {
-    setCharacterIdState(id);
-    remember("character", id); // 再表示のときに、同じキャラクタを開く
+  // 会話と記憶で、同じペルソナを開く(ページごとに別々に選ばない。2026-12-01 のユーザーの指示)。
+  // 会話の画面が、最初に開くペルソナ(話しかけてきたペルソナ・前に開いていたペルソナ)を決める
+  const [personaId, setPersonaIdState] = useState("");
+  const setPersonaId = useCallback((id: string) => {
+    setPersonaIdState(id);
+    remember("persona", id); // 再表示のときに、同じペルソナを開く
   }, []);
   // 記憶・設定・アカウントの画面は、会話の画面が出たあとに、裏で読み込んでおく(開いたときに待たせない)
   const [prefetch, setPrefetch] = useState(false);
@@ -140,7 +140,7 @@ export function App() {
           {phase === "signed-out" && auth && (
             <section className="signin">
               <h1>FureAI ペルソナ</h1>
-              <p>AI のキャラクタが、あなたの気持ちを推しはかりながら会話するサービスです。キャラクタは AI であり、人間ではありません。</p>
+              <p>AI のペルソナが、あなたの気持ちを推しはかりながら会話するサービスです。ペルソナは AI であり、人間ではありません。</p>
               <button
                 disabled={signingIn}
                 onClick={async () => {
@@ -177,11 +177,11 @@ export function App() {
           {phase === "main" && api && (
             <>
               <div hidden={tab !== "chat"}>
-                <Chat api={api} characterId={characterId} onCharacterChange={setCharacterId} />
+                <Chat api={api} personaId={personaId} onPersonaChange={setPersonaId} />
               </div>
               {(prefetch || tab === "memories") && (
                 <div hidden={tab !== "memories"}>
-                  <Memories api={api} active={tab === "memories"} characterId={characterId} onCharacterChange={setCharacterId} />
+                  <Memories api={api} active={tab === "memories"} personaId={personaId} onPersonaChange={setPersonaId} />
                 </div>
               )}
               {(prefetch || tab === "settings") && (

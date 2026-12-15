@@ -21,11 +21,11 @@ class ProactiveFacts:
     consented: bool  # 必須の同意がそろっている
     throttled: bool  # 安全のための一時制限中
     timezone: str
-    initiative: float  # キャラクタの自発性(0〜1)
+    initiative: float  # ペルソナの自発性(0〜1)
     relationship: float  # 関係値(-20〜+20)
-    last_activity_at: datetime | None  # そのキャラクタとの最後の会話(どちらかの発話)の時刻
+    last_activity_at: datetime | None  # そのペルソナとの最後の会話(どちらかの発話)の時刻
     unanswered: int  # 返事のない自発発話の数
-    sent_today: int  # ユーザーのローカル日の、このキャラクタの自発発話の回数
+    sent_today: int  # ユーザーのローカル日の、このペルソナの自発発話の回数
     last_crisis_at: datetime | None  # 最後に危機と判定した時刻
     last_valence: float | None = None  # 最後のセッションの、ユーザーの気分(valence)
     last_anger: float | None = None  # 最後のセッションの、ユーザーの怒り
@@ -36,7 +36,7 @@ class ProactiveFacts:
 class Decision:
     ok: bool
     reason: str  # ok のときは "ok"。ほかは止めた理由のコード
-    general_topics: bool = True  # 一般の話題を振ってよいか(自発性の低いキャラクタは、予定の「その後」だけ)
+    general_topics: bool = True  # 一般の話題を振ってよいか(自発性の低いペルソナは、予定の「その後」だけ)
 
 
 def _zone(timezone: str) -> ZoneInfo:
@@ -81,7 +81,7 @@ def interval_hours(initiative: float, relationship: float, settings: EngineSetti
 
 
 def daily_limit(initiative: float, settings: EngineSettings) -> int:
-    """キャラクタごとの1日の上限。自発性が高いほど多い(既定: 1〜3回)。"""
+    """ペルソナごとの1日の上限。自発性が高いほど多い(既定: 1〜3回)。"""
     initiative = max(0.0, min(1.0, initiative))
     low, high = settings.proactive_daily_min, max(settings.proactive_daily_min, settings.proactive_daily_max)
     return low + round((high - low) * initiative)
@@ -102,7 +102,7 @@ def decide(facts: ProactiveFacts, now: datetime, settings: EngineSettings) -> De
     if facts.throttled:
         return stop("throttled")
     if facts.last_activity_at is None:
-        return stop("never_talked")  # 会話したことのないキャラクタからは、話しかけない
+        return stop("never_talked")  # 会話したことのないペルソナからは、話しかけない
     if facts.session_active:
         return stop("in_session")
     if facts.unanswered >= settings.proactive_max_unanswered:

@@ -11,7 +11,7 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
 };
 
 const REPORT = {
-  report_id: "aaaaaaaa-0000-0000-0000-000000000001", user: "u-0123456789abcdef", character_id: "sample_kamoku",
+  report_id: "aaaaaaaa-0000-0000-0000-000000000001", user: "u-0123456789abcdef", persona_id: "sample_kamoku",
   session_id: "s1", turn_no: 3, reason: "harmful", has_note: true, status: "open",
   created_at: "2026-11-24T01:00:00+00:00", ops_updated_at: null,
 };
@@ -47,7 +47,7 @@ export async function mockOps(page: Page, role: string): Promise<Recorded> {
         ...report,
         guardrails: {
           ts: "2026-11-24T00:59:00+00:00", response_mode: "brief", filter_mode: "on", safety_flags: ["output_softened"],
-          silence_reason: null, gate_rule_hits_json: ["R2"], system_notices: [], character_version: 4,
+          silence_reason: null, gate_rule_hits_json: ["R2"], system_notices: [], persona_version: 4,
           compose_mode: "single", reply_model: "gpt-x", reply_prompt_version: "p7",
           screening: [{ layer: "output", category: "violence", severity: "medium", detector: "guardrail", score: 0.7, action: "annotate" }],
         },
@@ -55,8 +55,8 @@ export async function mockOps(page: Page, role: string): Promise<Recorded> {
     }
     if (path === "/ratings") {
       return route.fulfill(json({ since: "2026-10-25T00:00:00+00:00", min_n: 5, rows: [
-        { character_id: "sample_kamoku", character_version: 4, compose_mode: "single", reply_model: "gpt-x", reply_prompt_version: "p7", response_mode: "normal", raters: 6, n: 12, overall: 4.25, persona_fit: 4, naturalness: 3.5, empathy: 4.5, low: 1 },
-        { character_id: "sample_oshaberi", character_version: 2, compose_mode: "single", reply_model: "gpt-x", reply_prompt_version: "p7", response_mode: "normal", raters: 1, n: 2, overall: null, persona_fit: null, naturalness: null, empathy: null, low: null },
+        { persona_id: "sample_kamoku", persona_version: 4, compose_mode: "single", reply_model: "gpt-x", reply_prompt_version: "p7", response_mode: "normal", raters: 6, n: 12, overall: 4.25, persona_fit: 4, naturalness: 3.5, empathy: 4.5, low: 1 },
+        { persona_id: "sample_oshaberi", persona_version: 2, compose_mode: "single", reply_model: "gpt-x", reply_prompt_version: "p7", response_mode: "normal", raters: 1, n: 2, overall: null, persona_fit: null, naturalness: null, empathy: null, low: null },
       ] }));
     }
     if (path === "/audit-logs") {

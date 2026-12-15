@@ -2,8 +2,8 @@
 
 - 認証は Entra ID のトークンで行う(パスワードを使わない。§11.5.9)。
 - アプリのクエリは、必ず `scoped_transaction` の中で実行する。
-  トランザクションごとに `app.user_id` と `app.character_id` を設定し、
-  他のユーザー・他のキャラクタの行に、データベース側でアクセスできないようにする。
+  トランザクションごとに `app.user_id` と `app.persona_id` を設定し、
+  他のユーザー・他のペルソナの行に、データベース側でアクセスできないようにする。
 """
 
 from __future__ import annotations
@@ -37,12 +37,20 @@ def default_token_provider() -> TokenProvider:
     return _token
 
 
+# 行レベルセキュリティの分離に使う名前(列・トランザクションの設定・関数)。
+# 名前を変えるときは、マイグレーションとあわせて、ここだけを変える。分離のテスト(tests/test_migrations.py)は、
+# この名前とマイグレーションの結果がそろっていることを確かめる(persona-terminology.md)。
+SCOPE_COLUMN = "persona_id"
+SCOPE_SETTING = "app.persona_id"
+SCOPE_FUNCTION = "app_persona_id"
+
+
 @dataclass(frozen=True)
 class Scope:
-    """データアクセスの範囲。キャラクタをまたぐテーブルだけを扱うときは character_id を None にする。"""
+    """データアクセスの範囲。ペルソナをまたぐテーブルだけを扱うときは persona_id を None にする。"""
 
     user_id: uuid.UUID
-    character_id: str | None = None
+    persona_id: str | None = None
 
 
 class Database:
@@ -124,18 +132,18 @@ async def apply_scope(conn: psycopg.AsyncConnection, scope: Scope) -> None:
     # 第3引数 true: トランザクションの終了で元に戻る(接続プールで他のリクエストに漏れない)
     await conn.execute("SELECT set_config('app.user_id', %s, true)", (str(scope.user_id),))
     await conn.execute(
-        "SELECT set_config('app.character_id', %s, true)", (scope.character_id or "",)
+        "SELECT set_config(%s, %s, true)", (SCOPE_SETTING, scope.persona_id or "")
     )
 
 
-async def lock_user_character(conn: psycopg.AsyncConnection, scope: Scope) -> None:
-    """ターンの状態更新を (user_id, character_id) 単位で直列化するアドバイザリロック(§11.5.4)。
+async def lock_user_persona(conn: psycopg.AsyncConnection, scope: Scope) -> None:
+    """ターンの状態更新を (user_id, persona_id) 単位で直列化するアドバイザリロック(§11.5.4)。
 
     トランザクションの終了で自動的に解放される。
     """
-    if scope.character_id is None:
-        raise ValueError("character_id が必要です")
-    key = f"{scope.user_id}:{scope.character_id}"
+    if scope.persona_id is None:
+        raise ValueError("persona_id が必要です")
+    key = f"{scope.user_id}:{scope.persona_id}"
     await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
 
 

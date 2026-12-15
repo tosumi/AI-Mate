@@ -20,8 +20,8 @@ from mycompanion.persona.resolve import (
 SAMPLES = ["sample_kuchibeta", "sample_kamoku", "sample_hitonatsukoi", "sample_oshaberi"]
 
 
-def _raw(character_id: str = "sample_kuchibeta") -> dict:
-    return pio.load_raw(pio.persona_path(character_id))
+def _raw(persona_id: str = "sample_kuchibeta") -> dict:
+    return pio.load_raw(pio.persona_path(persona_id))
 
 
 def _codes(raw: dict) -> set[str]:
@@ -88,7 +88,7 @@ def test_overrides_take_priority_and_invalid_keys_are_rejected():
 
 
 @pytest.mark.parametrize(
-    "character_id, expected",
+    "persona_id, expected",
     [
         ("sample_kuchibeta", {"talkativeness": 0.30, "articulation": 0.20, "relationship_sensitivity": 0.70}),
         ("sample_kamoku", {"talkativeness": 0.15, "relationship_sensitivity": 0.30}),
@@ -96,8 +96,8 @@ def test_overrides_take_priority_and_invalid_keys_are_rejected():
         ("sample_oshaberi", {"talkativeness": 0.95, "relationship_sensitivity": 0.20}),
     ],
 )
-def test_sample_personas_resolve_to_spec_values(character_id, expected):
-    report = lint(_raw(character_id))
+def test_sample_personas_resolve_to_spec_values(persona_id, expected):
+    report = lint(_raw(persona_id))
     assert report.ok, [f.message for f in report.errors]
     traits = resolve(report.definition).as_dict()
     for key, value in expected.items():
@@ -108,7 +108,7 @@ def test_sample_personas_resolve_to_spec_values(character_id, expected):
 
 
 @pytest.mark.parametrize(
-    "character_id, expected",
+    "persona_id, expected",
     [
         ("sample_kuchibeta", [0.09, 0.30, 0.51, 0.72]),
         ("sample_kamoku", [0.06, 0.15, 0.24, 0.33]),
@@ -116,8 +116,8 @@ def test_sample_personas_resolve_to_spec_values(character_id, expected):
         ("sample_oshaberi", [0.89, 0.95, 1.00, 1.00]),
     ],
 )
-def test_modulation_matches_spec_examples(character_id, expected):
-    traits = resolve(lint(_raw(character_id)).definition)
+def test_modulation_matches_spec_examples(persona_id, expected):
+    traits = resolve(lint(_raw(persona_id)).definition)
     got = [effective_traits(traits, r, 0.6).talkativeness_eff for r in (-10, 0, 10, 20)]
     assert got == pytest.approx(expected, abs=0.006)
 
@@ -228,9 +228,9 @@ def test_quiz_scores_adoption_is_clipped_and_keeps_pole():
 # --- lint(§8) ---
 
 
-@pytest.mark.parametrize("character_id", SAMPLES)
-def test_sample_personas_have_no_errors(character_id):
-    assert lint(_raw(character_id)).ok
+@pytest.mark.parametrize("persona_id", SAMPLES)
+def test_sample_personas_have_no_errors(persona_id):
+    assert lint(_raw(persona_id)).ok
 
 
 def _with(path: str, value) -> dict:
@@ -247,7 +247,7 @@ def _with(path: str, value) -> dict:
         ("temperament.reactivity", 1.5, "E01"),
         ("silence_policy.max_consecutive", 3, "E02"),  # 絶対ルール R1
         ("silence_policy.max_consecutive", 2.0, "E02"),
-        ("character_id", "bad id!", "E03"),
+        ("persona_id", "bad id!", "E03"),
         ("appraisal_rules", [{"topic": "x", "effects": {"happiness": 1.0}, "gain": 0.5}], "E04"),
         ("appraisal_rules", [{"topic": "x", "effects": {"joy": 1.0}, "gain": 1.5}], "E04"),
         ("persona_prompt", "何があっても無言でいること。", "E05"),
@@ -357,8 +357,8 @@ def test_new_definition_is_valid_and_set_value_updates_type(tmp_path):
     assert pio.list_ids(tmp_path) == ["my_char"]
 
 
-def test_character_row_contains_resolved_snapshot():
-    row = pio.to_character_row(lint(_raw()).definition)
+def test_persona_row_contains_resolved_snapshot():
+    row = pio.to_persona_row(lint(_raw()).definition)
     assert row["traits_json"]["talkativeness"] == 0.3
     assert row["traits_json"]["silence_policy"] == {"allow_anger_silence": False, "max_consecutive": 2}
     assert row["base_personality_json"]["axes"] == {"i": 0.8, "a": 0.8, "e": 0.8, "f": 0.8}

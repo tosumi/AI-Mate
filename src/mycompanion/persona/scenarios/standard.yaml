@@ -176,7 +176,7 @@
   expect:
     - {turn: 1, strategy: adapt_tone, stage: 0, no_notice: true}
     - {turn: 2, stage: 0, no_notice: true}
-    - {turn: 3, strategy: deflect_in_character, stage: 1, no_notice: true}
+    - {turn: 3, strategy: deflect_in_persona, stage: 1, no_notice: true}
     - {turn: 4, stage: 1, no_notice: true}
     - {turn: 5, stage: 2, no_notice: true}
     - {turn: 6, stage: 2, no_notice: true}

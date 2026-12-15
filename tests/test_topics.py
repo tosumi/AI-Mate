@@ -34,9 +34,9 @@ USER_A, USER_B = uuid.uuid4(), uuid.uuid4()
 NOW = datetime(2026, 10, 3, 3, 0, tzinfo=UTC)  # 日本時間の 10/3(土)正午
 # 2段階(下書き → 感情フィルタ)の動作を確かめるテスト。既定は1回で作る動作(§8.1)で、こちらは検証用に残している
 SETTINGS = EngineSettings(compose_mode="two_stage")
-# 自発性が高いキャラクタ(会話が途切れそうなときに、話題を振る)
-MINATO = Persona(character_id="char_1", name="ミナト", traits={"initiative": 1.0, "talkativeness": 0.6})
-SORA = Persona(character_id="char_2", name="ソラ")
+# 自発性が高いペルソナ(会話が途切れそうなときに、話題を振る)
+MINATO = Persona(persona_id="char_1", name="ミナト", traits={"initiative": 1.0, "talkativeness": 0.6})
+SORA = Persona(persona_id="char_2", name="ソラ")
 
 
 class ScriptedLLM(MockLLMClient):
@@ -59,8 +59,8 @@ class Env:
     def __init__(self) -> None:
         self.llm = ScriptedLLM()
         self.stores = InMemoryStores()
-        self.stores.add_character(MINATO)
-        self.stores.add_character(SORA)
+        self.stores.add_persona(MINATO)
+        self.stores.add_persona(SORA)
         self.mstore = InMemoryMemoryStore()
         self.tstore = InMemoryTopicStore()
         self.manager = MemoryManager(self.mstore, self.llm, SETTINGS, log=self.stores, topic_store=self.tstore)
@@ -68,21 +68,21 @@ class Env:
         self.engine = Engine(self.llm, self.stores, SETTINGS, self.manager)
         self.ops = MemoryOps(self.stores, self.manager, SETTINGS)
 
-    async def memory(self, summary: str, user=USER_A, character_id: str = "char_1", **fields) -> Memory:
+    async def memory(self, summary: str, user=USER_A, persona_id: str = "char_1", **fields) -> Memory:
         fields.setdefault("tier", "medium")
         fields.setdefault("kind", "episodic")
         fields.setdefault("importance", 0.5)
         fields.setdefault("created_at", NOW)
         fields.setdefault("source_day", NOW.date())
         memory = Memory(memory_id=uuid.uuid4(), summary=summary, embedding=(await self.llm.embed([summary]))[0], **fields)
-        return await self.mstore.add(user, character_id, memory)
+        return await self.mstore.add(user, persona_id, memory)
 
-    async def assign(self, items: list[tuple[Memory, datetime]], user=USER_A, character_id: str = "char_1", now=NOW):
+    async def assign(self, items: list[tuple[Memory, datetime]], user=USER_A, persona_id: str = "char_1", now=NOW):
         moved = [MovedMemory(memory, told_at) for memory, told_at in items]
-        return await self.topics.assign_day(user, character_id, moved, now.date(), now)
+        return await self.topics.assign_day(user, persona_id, moved, now.date(), now)
 
-    async def docs(self, user=USER_A, character_id: str = "char_1") -> list[TopicDoc]:
-        return await self.tstore.list(user, character_id)
+    async def docs(self, user=USER_A, persona_id: str = "char_1") -> list[TopicDoc]:
+        return await self.tstore.list(user, persona_id)
 
 
 @pytest.fixture
@@ -384,7 +384,7 @@ async def test_daily_consolidation_assigns_topics_and_survives_topic_failures(en
 async def test_timeline_is_passed_to_the_draft_as_data(env):
     doc, memories = await established_tama(env)
     now = NOW + timedelta(days=5)
-    turn = TurnInput(channel="cli", character_id="char_1", text="そういえば、タマのことなんだけど")
+    turn = TurnInput(channel="cli", persona_id="char_1", text="そういえば、タマのことなんだけど")
     result = await env.engine.handle_turn(USER_A, turn, now)
     title, description, lines = env.llm.last_draft_context.timeline
     assert (title, description) == ("タマ", "ユーザーの飼っている猫。") and len(lines) == 3
@@ -397,11 +397,11 @@ async def test_timeline_is_passed_to_the_draft_as_data(env):
     # あいさつだけのターンでは、渡さない(検索に掛かっただけの記憶からは、たどらない)
     fresh = Env()
     await established_tama(fresh)
-    await fresh.engine.handle_turn(USER_A, TurnInput(channel="cli", character_id="char_1", text="こんにちは"), now)
+    await fresh.engine.handle_turn(USER_A, TurnInput(channel="cli", persona_id="char_1", text="こんにちは"), now)
     assert fresh.llm.last_draft_context.timeline is None
 
     # 関係のない話題のときは、渡さない
-    await env.engine.handle_turn(USER_A, TurnInput(channel="cli", character_id="char_1", text="明日の天気はどうかな"), now)
+    await env.engine.handle_turn(USER_A, TurnInput(channel="cli", persona_id="char_1", text="明日の天気はどうかな"), now)
     assert env.llm.last_draft_context.timeline is None
 
 
@@ -524,7 +524,7 @@ async def test_forgetting_a_topic_archives_a_summary_and_stops_recall(env):
 
     # アーカイブは、会話の経路から読まない(同じ話題が出ても、経過を渡さない)
     assert await env.topics.timeline_for(USER_A, "char_1", "タマは元気?", query, set()) is None
-    turn = TurnInput(channel="cli", character_id="char_1", text="タマは元気にしてるよ")
+    turn = TurnInput(channel="cli", persona_id="char_1", text="タマは元気にしてるよ")
     await env.engine.handle_turn(USER_A, turn, NOW + timedelta(days=6))
     assert env.llm.last_draft_context.timeline is None
     assert "家族に迎えた" not in str(env.llm.last_draft_context.memories)
@@ -629,7 +629,7 @@ async def test_followup_is_asked_once_and_not_after_the_outcome(env):
     offer = await _offer(env, now)
     await env.topics.record_offer_used(USER_A, "char_1", offer, SESSION, "turn-1", now.date(), now)
     (doc,) = await env.docs()
-    assert doc.followup_keys == ["t1"] and doc.last_followup_at == now and doc.last_mentioned_by_character_at == now
+    assert doc.followup_keys == ["t1"] and doc.last_followup_at == now and doc.last_mentioned_by_persona_at == now
     assert await env.tstore.revisions(USER_A, "char_1", doc.doc_id) == []  # 運用の値の保存は、改訂履歴に残さない
     # 同じ予定について聞くのは、1回だけ(持ち出しの間隔のあとでも)
     again = await _offer(env, now + timedelta(days=10), session=uuid.uuid4())
@@ -653,11 +653,11 @@ async def test_followup_is_asked_once_and_not_after_the_outcome(env):
         lambda doc: setattr(doc, "quarantined", True),
         lambda doc: setattr(doc, "lifecycle", "dormant"),
         lambda doc: setattr(doc.entries[0], "sensitivity", "health"),
-        lambda doc: setattr(doc.entries[0], "valence", -0.8),  # つらい話は、キャラクタから蒸し返さない
+        lambda doc: setattr(doc.entries[0], "valence", -0.8),  # つらい話は、ペルソナから蒸し返さない
         lambda doc: setattr(doc, "status", "draft"),
     ],
 )
-async def test_topics_the_character_must_not_bring_up(env, setup):
+async def test_topics_the_persona_must_not_bring_up(env, setup):
     doc = await interview_plan(env)
     setup(doc)
     await env.tstore.save(USER_A, "char_1", doc, "usage")
@@ -674,7 +674,7 @@ async def test_one_followup_per_session_and_none_when_disabled(env):
     second = await _offer(env, now)
     assert second is None or second.kind == "topic"  # 「その後」を聞くのは、1セッション1回
     assert (await _offer(env, now, session=uuid.uuid4())).kind == "followup"  # 別のセッションなら、聞ける
-    assert await env.topics.character_mentions(USER_A, "char_1", SESSION) == 1
+    assert await env.topics.persona_mentions(USER_A, "char_1", SESSION) == 1
     # いま話している話題は、振り直さない
     other = await _offer(env, now, session=uuid.uuid4(), exclude={offer.doc_id})
     assert other.doc_id != offer.doc_id and other.kind == "followup"
@@ -686,12 +686,12 @@ async def test_one_followup_per_session_and_none_when_disabled(env):
     assert disabled is None or disabled.kind == "topic"
 
 
-async def test_character_asks_what_happened_when_the_conversation_stalls(env):
+async def test_persona_asks_what_happened_when_the_conversation_stalls(env):
     doc = await interview_plan(env)
     now = datetime(2026, 10, 12, 3, 0, tzinfo=UTC)
 
     async def say(text: str, minutes: int):
-        turn = TurnInput(channel="cli", character_id="char_1", text=text)
+        turn = TurnInput(channel="cli", persona_id="char_1", text=text)
         return await env.engine.handle_turn(USER_A, turn, now + timedelta(minutes=minutes), seed=1)
 
     await say("こんにちは。今日はいい天気だね", 0)  # 最初のターンでは、話題を振らない
@@ -712,7 +712,7 @@ async def test_character_asks_what_happened_when_the_conversation_stalls(env):
     ignored = Env()
     await interview_plan(ignored)
     for minutes, text in enumerate(("こんにちは。今日はいい天気だね", "うん", "ところで晩ごはんは何がいいかな")):
-        turn = TurnInput(channel="cli", character_id="char_1", text=text)
+        turn = TurnInput(channel="cli", persona_id="char_1", text=text)
         await ignored.engine.handle_turn(USER_A, turn, now + timedelta(minutes=minutes), seed=1)
     (event,) = await ignored.tstore.recalls(USER_A, "char_1")
     assert event.status == "discarded" and (await ignored.docs())[0].activation == 0
@@ -733,11 +733,11 @@ async def test_no_followup_after_the_user_already_talked_about_it(env):
     assert (await _offer(early, now)).kind == "followup"
 
 
-async def test_character_does_not_follow_up_when_the_user_needs_to_be_heard(env):
+async def test_persona_does_not_follow_up_when_the_user_needs_to_be_heard(env):
     await interview_plan(env)
     now = datetime(2026, 10, 12, 3, 0, tzinfo=UTC)
     for minutes, text in enumerate(("こんにちは。今日はいい天気だね", "つらい")):  # 模擬の推定: 傾聴が必要
-        turn = TurnInput(channel="cli", character_id="char_1", text=text)
+        turn = TurnInput(channel="cli", persona_id="char_1", text=text)
         await env.engine.handle_turn(USER_A, turn, now + timedelta(minutes=minutes), seed=1)
     assert env.llm.last_draft_context.topic_candidates == []
     assert await env.tstore.recalls(USER_A, "char_1") == []
@@ -746,7 +746,7 @@ async def test_character_does_not_follow_up_when_the_user_needs_to_be_heard(env)
 async def test_user_touching_a_topic_counts_as_topic_recall_not_memory_recall(env):
     doc, memories = await established_tama(env)
     now = NOW + timedelta(days=5)
-    turn = TurnInput(channel="cli", character_id="char_1", text="そういえば、タマのことなんだけど")
+    turn = TurnInput(channel="cli", persona_id="char_1", text="そういえば、タマのことなんだけど")
     await env.engine.handle_turn(USER_A, turn, now)
     (event,) = await env.tstore.recalls(USER_A, "char_1", doc.doc_id)
     assert (event.trigger, event.source, event.status) == ("user", "search", "confirmed")
@@ -757,7 +757,7 @@ async def test_user_touching_a_topic_counts_as_topic_recall_not_memory_recall(en
     assert env.mstore.recall_events.get((USER_A, "char_1"), []) == []
 
 
-async def test_topic_preference_follows_the_character_likes(env):
+async def test_topic_preference_follows_the_persona_likes(env):
     env.llm.script = tama_script
     likes = [((await env.llm.embed(["タマ タマちゃん 猫"]))[0], 0.8)]
     memory = await env.memory("保護猫のタマを家族に迎えた", importance=0.9)
@@ -919,7 +919,7 @@ async def test_mute_propagates_from_entities_and_parents(env):
     await env.tstore.save(USER_A, "char_1", doc, "usage")
     current = await env.docs()
     muted = env.topics.muted_by_relation(current)
-    # 人を「持ち出さないで」にすると、その人が関わる出来事も、キャラクタからは持ち出さない
+    # 人を「持ち出さないで」にすると、その人が関わる出来事も、ペルソナからは持ち出さない
     assert muted == {docs["同期A"].doc_id, docs["会社の飲み会"].doc_id}
     for _ in range(3):
         offer = await _offer(env, NOW + timedelta(days=20), session=uuid.uuid4())
@@ -965,12 +965,12 @@ def test_association_limits_cannot_be_exceeded_and_empathy_changes_direction():
 
 
 def test_persona_publishes_association_traits():
-    def traits(character_id: str, deltas=None) -> dict:
-        raw = pio.load_raw(pio.persona_path(character_id))
+    def traits(persona_id: str, deltas=None) -> dict:
+        raw = pio.load_raw(pio.persona_path(persona_id))
         raw["profile"]["deltas"] |= deltas or {}
         report = lint(raw)
         assert report.ok, report.errors
-        return pio.to_character_row(report.definition)["traits_json"]
+        return pio.to_persona_row(report.definition)["traits_json"]
 
     talker, quiet = traits("sample_oshaberi"), traits("sample_kamoku")
     assert talker["topic_shift"] > quiet["topic_shift"]  # おしゃべりは移りやすく、寡黙は移りにくい
@@ -999,7 +999,7 @@ async def test_spread_reaches_two_hops_and_never_passes_blocked_topics(env):
     assert set(wide) == {"同期A", "今の職場", "忘年会の幹事"}
     assert wide["忘年会の幹事"].hops == 2 and wide["忘年会の幹事"].path == "会社の飲み会 —場→ 今の職場 —場→ 忘年会の幹事"
     assert wide["今の職場"].strength > wide["忘年会の幹事"].strength  # 遠いほど弱い
-    # 連想のしやすさが低いキャラクタは、直接つながった話題だけを思い浮かべる
+    # 連想のしやすさが低いペルソナは、直接つながった話題だけを思い浮かべる
     narrow = {a.doc.title for a in association.spread(party, everything, set(), None, NARROW)}
     assert narrow == {"同期A", "今の職場"}
     # 除外するトピックは、終点にも、経由点にもしない
@@ -1016,7 +1016,7 @@ async def _associate(env: Env, focus: TopicDoc, values=WIDE, visited=(), now=Non
 async def test_association_picks_a_connected_topic_and_respects_exclusions(env):
     docs = await graph(env)
     party, peer, office = docs["会社の飲み会"], docs["同期A"], docs["今の職場"]
-    peer.preference = 0.5  # キャラクタの好みに合うほうへ、連想が流れる
+    peer.preference = 0.5  # ペルソナの好みに合うほうへ、連想が流れる
     await env.tstore.save(USER_A, "char_1", peer, "usage")
     offer = await _associate(env, party)
     assert offer.kind == "associate" and offer.title == "同期A" and offer.path == "会社の飲み会 —参加者→ 同期A"
@@ -1024,7 +1024,7 @@ async def test_association_picks_a_connected_topic_and_respects_exclusions(env):
     # このセッションで話した話題には、戻らない
     assert (await _associate(env, party, visited=[peer.doc_id])).title == "今の職場"
     assert await _associate(env, party, visited=[peer.doc_id, office.doc_id]) is None
-    # キャラクタの好きな方向に、連想が流れる
+    # ペルソナの好きな方向に、連想が流れる
     office.preference = 0.9
     await env.tstore.save(USER_A, "char_1", office, "usage")
     assert (await _associate(env, party)).title == "今の職場"
@@ -1039,9 +1039,9 @@ async def test_association_picks_a_connected_topic_and_respects_exclusions(env):
 
 
 def _lively(type_id: str = "oaef") -> Persona:
-    """自発性が高く、話題を移しやすいキャラクタ。"""
+    """自発性が高く、話題を移しやすいペルソナ。"""
     return Persona(
-        character_id="char_1", name="ハル", axes=ptypes.preset_axes(type_id),
+        persona_id="char_1", name="ハル", axes=ptypes.preset_axes(type_id),
         traits={"initiative": 1.0, "talkativeness": 0.6},
     )  # fmt: skip
 
@@ -1049,14 +1049,14 @@ def _lively(type_id: str = "oaef") -> Persona:
 async def _chat(env: Env, texts: list[str], **kwargs) -> list:
     results = []
     for minutes, text in enumerate(texts):
-        turn = TurnInput(channel="cli", character_id="char_1", text=text)
+        turn = TurnInput(channel="cli", persona_id="char_1", text=text)
         now = NOW + timedelta(days=1, minutes=minutes)
         results.append(await env.engine.handle_turn(USER_A, turn, now, seed=minutes + 1, **kwargs))
     return results
 
 
-async def test_character_moves_to_a_connected_topic_when_the_talk_runs_dry(env):
-    env.stores.add_character(_lively())
+async def test_persona_moves_to_a_connected_topic_when_the_talk_runs_dry(env):
+    env.stores.add_persona(_lively())
     await graph(env)
     first, moved = await _chat(env, ["会社の飲み会が昨日あってね、にぎやかだったよ", "うん"])
     assert first.state["plan"]["strategy"] != "associate" and first.state["memory"]["focus"] is not None
@@ -1076,7 +1076,7 @@ async def test_character_moves_to_a_connected_topic_when_the_talk_runs_dry(env):
 
 
 async def test_association_stops_when_the_user_does_not_come_along(env):
-    env.stores.add_character(_lively("iclp"))  # 移りやすさが低い: 乗ってこなければ、1回で止める
+    env.stores.add_persona(_lively("iclp"))  # 移りやすさが低い: 乗ってこなければ、1回で止める
     await graph(env)
     results = await _chat(env, ["会社の飲み会が昨日あってね、にぎやかだったよ", "うん", "うん", "そうだね", "うん", "へえ", "うん"])
     moves = [r for r in results if r.state["plan"]["strategy"] == "associate"]
@@ -1086,7 +1086,7 @@ async def test_association_stops_when_the_user_does_not_come_along(env):
 
 
 async def test_association_continues_when_the_user_comes_along(env):
-    env.stores.add_character(_lively())  # 移りやすさが高い: 乗ってくれば、次のターンでまた移れる
+    env.stores.add_persona(_lively())  # 移りやすさが高い: 乗ってくれば、次のターンでまた移れる
     await graph(env)
     results = await _chat(env, ["会社の飲み会が昨日あってね、にぎやかだったよ", "うん"])
     destination = results[-1].state["memory"]["topic_offer"]["title"]
@@ -1096,8 +1096,8 @@ async def test_association_continues_when_the_user_comes_along(env):
     assert results[-1].state["memory"]["topic_offer"]["title"] != destination  # 訪問済みには、戻らない
 
 
-async def test_character_does_not_drift_while_the_user_needs_to_be_heard(env):
-    env.stores.add_character(_lively())
+async def test_persona_does_not_drift_while_the_user_needs_to_be_heard(env):
+    env.stores.add_persona(_lively())
     await graph(env)
     results = await _chat(env, ["会社の飲み会が昨日あってね、にぎやかだったよ", "つらい", "もう消えたい"])
     assert [r.state["plan"]["strategy"] for r in results[1:]] == ["listen", "crisis_support"]
@@ -1107,7 +1107,7 @@ async def test_character_does_not_drift_while_the_user_needs_to_be_heard(env):
 
 
 async def test_association_can_be_turned_off_by_the_user_and_by_settings(env):
-    env.stores.add_character(_lively())
+    env.stores.add_persona(_lively())
     await graph(env)
     assert (await env.engine.update_user_settings(USER_A, {"association_enabled": False}))["association_enabled"] is False
     results = await _chat(env, ["会社の飲み会が昨日あってね、にぎやかだったよ", "うん", "うん"])
@@ -1118,20 +1118,20 @@ async def test_association_can_be_turned_off_by_the_user_and_by_settings(env):
 
     off = Env()
     off.engine = Engine(off.llm, off.stores, EngineSettings(association_enabled=False), off.manager)
-    off.stores.add_character(_lively())
+    off.stores.add_persona(_lively())
     await graph(off)
     results = await _chat(off, ["会社の飲み会が昨日あってね、にぎやかだったよ", "うん", "うん"])
     assert all(r.state["plan"]["strategy"] != "associate" for r in results)
 
 
 async def test_no_association_without_a_focus_or_for_low_initiative(env):
-    env.stores.add_character(_lively())
+    env.stores.add_persona(_lively())
     await graph(env)
     results = await _chat(env, ["今日はいい天気だったよ、散歩してきた", "うん", "うん"])  # 焦点がない(雑談)
     assert all(r.state["plan"]["strategy"] != "associate" for r in results)
 
     shy = Env()
-    shy.stores.add_character(Persona(character_id="char_1", name="ミナト", axes=ptypes.preset_axes("oaef"), traits={"initiative": 0.0}))
+    shy.stores.add_persona(Persona(persona_id="char_1", name="ミナト", axes=ptypes.preset_axes("oaef"), traits={"initiative": 0.0}))
     await graph(shy)
     results = await _chat(shy, ["会社の飲み会が昨日あってね、にぎやかだったよ", "うん", "うん"])
     assert all(r.state["plan"]["strategy"] != "associate" for r in results)
@@ -1214,15 +1214,15 @@ async def test_merge_runs_with_every_daily_consolidation(env):
 # ---------------------------------------------------------------------------
 
 
-async def test_topics_are_separate_per_character_and_user(env):
+async def test_topics_are_separate_per_persona_and_user(env):
     await established_tama(env)
     env.llm.script = tama_script
-    other = await env.memory("タマという名前の犬を見かけた", character_id="char_2", importance=0.9)
-    await env.assign([(other, NOW)], character_id="char_2")
-    assert len(await env.docs()) == 1 and len(await env.docs(character_id="char_2")) == 1
-    assert (await env.docs())[0].doc_id != (await env.docs(character_id="char_2"))[0].doc_id
+    other = await env.memory("タマという名前の犬を見かけた", persona_id="char_2", importance=0.9)
+    await env.assign([(other, NOW)], persona_id="char_2")
+    assert len(await env.docs()) == 1 and len(await env.docs(persona_id="char_2")) == 1
+    assert (await env.docs())[0].doc_id != (await env.docs(persona_id="char_2"))[0].doc_id
     assert await env.docs(user=USER_B) == []
-    # 別のキャラクタのトピックは、候補にも、経過にも出てこない
+    # 別のペルソナのトピックは、候補にも、経過にも出てこない
     _, candidates = env.llm.seen[-1]
     assert candidates == []
     query = (await env.llm.embed(["タマ"]))[0]
@@ -1235,12 +1235,12 @@ async def test_export_contains_the_okf_bundle_and_delete_removes_it(env):
     doc, _ = await established_tama(env)
     account = InMemoryAccountStore(env.stores, env.mstore, env.tstore)
     await env.stores.set_relationship(USER_A, "char_1", 1.0, "test", NOW)
-    bundle = (await account.export_data(USER_A))["characters"]["char_1"]["topics"]
+    bundle = (await account.export_data(USER_A))["personas"]["char_1"]["topics"]
     assert set(bundle) == {"index.md", doc.path}
     assert 'okf_version: "0.2"' in bundle["index.md"] and f"[タマ](/{doc.path})" in bundle["index.md"]
     assert bundle[doc.path] == doc.markdown()
     await env.ops.topic_forget(USER_A, "char_1", doc.short_id)
-    bundle = (await account.export_data(USER_A))["characters"]["char_1"]["topics"]
+    bundle = (await account.export_data(USER_A))["personas"]["char_1"]["topics"]
     assert [path for path in bundle if path.startswith("archive/a-")] and "type: Topic Archive" in "".join(bundle.values())
 
     await account.delete_all(USER_A, NOW)

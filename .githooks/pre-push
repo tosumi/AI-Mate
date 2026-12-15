@@ -1,0 +1,44 @@
+#!/bin/sh
+# main・stg・prd を守る手元のフック(branch-strategy.md の §4.1。B22)。
+# - main へは直接プッシュしない(文書を含めて、すべてプルリクエスト)
+# - main・stg・prd は消さない
+# - stg・prd へは早送りだけ(強制プッシュしない)
+# 有効にする: git config core.hooksPath .githooks
+# 無料のプランではブランチの保護が使えないため、うっかりを防ぐ手元の仕組み(--no-verify で外せる)。
+
+zero=0000000000000000000000000000000000000000
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$remote_ref" in
+        refs/heads/main | refs/heads/stg | refs/heads/prd) ;;
+        *) continue ;;
+    esac
+    branch=${remote_ref#refs/heads/}
+
+    # 削除(ローカルの SHA が 0)
+    if [ "$local_sha" = "$zero" ]; then
+        echo "pre-push: $branch は消せません(B22)。" >&2
+        status=1
+        continue
+    fi
+
+    if [ "$branch" = "main" ]; then
+        echo "pre-push: main へは直接プッシュしません。ブランチを作って、プルリクエストにしてください(B22)。" >&2
+        status=1
+        continue
+    fi
+
+    # stg・prd: 新しく作るとき(リモートの SHA が 0)以外は、早送りだけ
+    if [ "$remote_sha" != "$zero" ]; then
+        if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+            echo "pre-push: $branch のリモートのコミットが手元にありません。git fetch してから、やり直してください。" >&2
+            status=1
+        elif ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+            echo "pre-push: $branch へは早送りだけです(強制プッシュしない)。" >&2
+            status=1
+        fi
+    fi
+done
+
+exit $status

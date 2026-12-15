@@ -192,7 +192,7 @@ def render_actions(output: dict[str, Any], debug: bool, silence_render: str = "d
             if silence_render != "none" and action.get("render") != "none":
                 lines.append(f"・・・{marker}")
         elif kind == "system_notice":
-            # システム通知は、キャラクタの発話と区別して表示する(§8.8.7)
+            # システム通知は、ペルソナの発話と区別して表示する(§8.8.7)
             lines.append(f"【お知らせ】{action['text']}")
     if output.get("edit_summary"):
         lines.append(f"  (フィルタの変更: {output['edit_summary']})")
@@ -236,7 +236,7 @@ def render_debug(info: dict[str, Any]) -> list[str]:
             f" 表出 {effective['expressiveness']:.2f} / 同期 {state['sync_weight']:.2f}"
         )
         rules = "、".join(rule["topic"] for rule in companion["rules"])
-        lines.append(f"  キャラクタの感情: {feeling_text}" + (f" / 反応した話題: {rules}" if rules else ""))
+        lines.append(f"  ペルソナの感情: {feeling_text}" + (f" / 反応した話題: {rules}" if rules else ""))
         # 好き嫌いシート由来の反応。発火したものと、止めたもの(理由つき)
         liked = [h for h in companion.get("sheet") or [] if "delta" in h]
         if liked:
@@ -284,7 +284,7 @@ def render_debug(info: dict[str, Any]) -> list[str]:
             texts = [f"「{m.get('text', m['handle'])}」" for m in memory["retrieved"] if m["handle"] in used]
             lines.append(f"  記憶: {len(memory['retrieved'])}件を参照({total})/ 使ったもの: {' '.join(texts) or 'なし'}")
             if memory.get("topic_offered"):
-                lines.append("  話題: キャラクタから話題を振りました")
+                lines.append("  話題: ペルソナから話題を振りました")
         if screening:
             lines.append("  検出: " + "、".join(f"{s['category']}→{s['action']}" for s in screening))
         flags = [f for f in state.get("safety_flags") or [] if f != "emotion_degraded"]
@@ -431,10 +431,10 @@ def _option(parts: list[str], name: str) -> str | None:
     return None
 
 
-def _memory_command(config: CliConfig, character: str, text: str, debug: bool) -> None:
+def _memory_command(config: CliConfig, persona: str, text: str, debug: bool) -> None:
     """対話中の /memory と /emotion(§10.3)。"""
     parts = text.split()
-    params: dict[str, Any] = {"character_id": character, "debug": str(debug).lower()}
+    params: dict[str, Any] = {"persona_id": persona, "debug": str(debug).lower()}
     usage = (
         "使い方: /memory list|show|forget|mute|unmute|edit|promote、/memory topics [--archived|--all]、"
         "/memory topic show|forget|mute|unmute <ID>、/memory topic unlink <ID> <関係のID>、/emotion list|forget"
@@ -446,12 +446,12 @@ def _memory_command(config: CliConfig, character: str, text: str, debug: bool) -
     if command == "/emotion":
         if action == "list":
             days = _option(parts, "--days")
-            data = _request(config, "GET", "/v1/emotion", params={"character_id": character, "days": days or 7})
+            data = _request(config, "GET", "/v1/emotion", params={"persona_id": persona, "days": days or 7})
             for line in render_emotions(data) if data is not None else []:
                 print(line)
         elif action == "forget" and len(parts) >= 3:
             day = _option(parts, "--day")
-            query = {"character_id": character, **({"day": day} if day else {"event_id": parts[2]})}
+            query = {"persona_id": persona, **({"day": day} if day else {"event_id": parts[2]})}
             data = _request(config, "DELETE", "/v1/emotion", params=query)
             if data is not None:
                 print(f"感情の記録を {data['deleted']}件、削除しました。")
@@ -460,7 +460,7 @@ def _memory_command(config: CliConfig, character: str, text: str, debug: bool) -
         return
 
     if action == "topics":
-        query = {"character_id": character, "archived": str("--archived" in parts).lower(),
+        query = {"persona_id": persona, "archived": str("--archived" in parts).lower(),
                  "candidates": str("--all" in parts).lower()}  # fmt: skip
         data = _request(config, "GET", "/v1/topics", params=query)
         for line in render_topics(data) if data is not None else []:
@@ -471,7 +471,7 @@ def _memory_command(config: CliConfig, character: str, text: str, debug: bool) -
             print(usage, file=sys.stderr)
             return
         verb, topic_id = parts[2], parts[3]
-        scope = {"character_id": character}
+        scope = {"persona_id": persona}
         if verb == "show":
             data = _request(config, "GET", f"/v1/topics/{topic_id}", params=scope)
             for line in render_topic(data) if data is not None else []:
@@ -491,8 +491,8 @@ def _memory_command(config: CliConfig, character: str, text: str, debug: bool) -
                     )
         elif verb in ("mute", "unmute"):
             if _request(config, "POST", f"/v1/topics/{topic_id}/{verb}", params=scope) is not None:
-                done = {"mute": "この話題を、キャラクタが自分から持ち出さないようにしました。",
-                        "unmute": "この話題を、キャラクタが持ち出せるように戻しました。"}  # fmt: skip
+                done = {"mute": "この話題を、ペルソナが自分から持ち出さないようにしました。",
+                        "unmute": "この話題を、ペルソナが持ち出せるように戻しました。"}  # fmt: skip
                 print(done[verb])
         else:
             print(usage, file=sys.stderr)
@@ -514,18 +514,18 @@ def _memory_command(config: CliConfig, character: str, text: str, debug: bool) -
         for line in render_memory(data) if data is not None else []:
             print(line)
     elif action == "forget":
-        if _request(config, "DELETE", f"/v1/memory/{memory_id}", params={"character_id": character}) is not None:
+        if _request(config, "DELETE", f"/v1/memory/{memory_id}", params={"persona_id": persona}) is not None:
             print("記憶を削除しました(この記憶に由来する要約などからも、取り除きます)。")
     elif action in ("mute", "unmute", "promote"):
-        data = _request(config, "POST", f"/v1/memory/{memory_id}/{action}", params={"character_id": character})
+        data = _request(config, "POST", f"/v1/memory/{memory_id}/{action}", params={"persona_id": persona})
         if data is not None:
-            done = {"mute": "この記憶を、キャラクタが自分から持ち出さないようにしました。",
-                    "unmute": "この記憶を、キャラクタが持ち出せるように戻しました。",
+            done = {"mute": "この記憶を、ペルソナが自分から持ち出さないようにしました。",
+                    "unmute": "この記憶を、ペルソナが持ち出せるように戻しました。",
                     "promote": "この記憶を、長期に昇格しました。"}  # fmt: skip
             print(done[action])
     elif action == "edit":
         summary = " ".join(parts[3:]) or input("訂正後の内容> ").strip()
-        body = {"character_id": character, "summary": summary}
+        body = {"persona_id": persona, "summary": summary}
         data = _request(config, "PUT", f"/v1/memory/{memory_id}", json=body)
         if data is not None:
             print(f"訂正しました: {data['summary']}")
@@ -569,7 +569,7 @@ def account_consent(
         bool, typer.Option("--sensitive-memory", help="(18歳以上・任意)センシティブな内容を記憶に残すことに同意する")
     ] = False,
     romantic: Annotated[
-        bool, typer.Option("--romantic", help="(18歳以上・任意)キャラクタの恋愛的な表現を有効にする")
+        bool, typer.Option("--romantic", help="(18歳以上・任意)ペルソナの恋愛的な表現を有効にする")
     ] = False,
     api_url: ApiUrlOption = None,
 ) -> None:
@@ -633,7 +633,7 @@ def account_consent(
         raise typer.Exit(1)
     notes = []
     if state["is_under_18"]:
-        notes.append("18歳未満の設定(キャラクタは、恋愛的な表現をしません)")
+        notes.append("18歳未満の設定(ペルソナは、恋愛的な表現をしません)")
     if not state["memory"]:
         notes.append("記憶の保存は撤回中")
     print("\n同意を記録しました。会話を始められます。" + (f"({'、'.join(notes)})" if notes else ""))
@@ -667,7 +667,7 @@ def account_delete(
     """アカウントの全データ(記憶、感情の履歴、会話、設定)を削除する。取り消せない。"""
     config = _config(api_url)
     if not yes:
-        print("アカウントの全データを削除します。すべてのキャラクタとの記憶・会話・関係が消え、元に戻せません。")
+        print("アカウントの全データを削除します。すべてのペルソナとの記憶・会話・関係が消え、元に戻せません。")
         if input("削除するには delete と入力してください > ").strip() != "delete":
             print("中止しました。")
             raise typer.Exit(1)
@@ -682,12 +682,12 @@ def account_delete(
 
 memory_app = typer.Typer(help="記憶の整理(確認・再実行・検証用)", no_args_is_help=True)
 app.add_typer(memory_app, name="memory")
-CharacterOption = Annotated[str, typer.Option("--character", help="キャラクタのID")]
+PersonaOption = Annotated[str, typer.Option("--persona", help="ペルソナのID")]
 
 
 @memory_app.command("consolidate")
 def memory_consolidate(
-    character: CharacterOption,
+    persona: PersonaOption,
     day: Annotated[str | None, typer.Option("--day", help="対象日(YYYY-MM-DD)。省略時は、未整理の日を古い順に")] = None,
     monthly: Annotated[bool, typer.Option("--monthly", help="月次整理(前月分の概要を作る)")] = False,
     month: Annotated[str | None, typer.Option("--month", help="対象月(YYYY-MM)。省略時は、前月")] = None,
@@ -696,7 +696,7 @@ def memory_consolidate(
 ) -> None:
     """日次整理・月次整理を、手動で実行する。ふだんは、サーバー側のスケジューラが自動で実行する。"""
     config = _config(api_url)
-    body = {"character_id": character, "day": day, "monthly": monthly, "month": month, "dry_run": dry_run}
+    body = {"persona_id": persona, "day": day, "monthly": monthly, "month": month, "dry_run": dry_run}
     data = _request(config, "POST", "/v1/memory/consolidate", json=body)
     if data is None:
         raise typer.Exit(1)
@@ -707,9 +707,9 @@ def memory_consolidate(
 
 
 @memory_app.command("status")
-def memory_status(character: CharacterOption, api_url: ApiUrlOption = None) -> None:
+def memory_status(persona: PersonaOption, api_url: ApiUrlOption = None) -> None:
     """最後の日次・月次整理の実行日時と結果、短期・中期・長期の件数を表示する。"""
-    data = _request(_config(api_url), "GET", "/v1/memory/status", params={"character_id": character})
+    data = _request(_config(api_url), "GET", "/v1/memory/status", params={"persona_id": persona})
     if data is None:
         raise typer.Exit(1)
     counts = data["counts"]
@@ -722,7 +722,7 @@ def memory_status(character: CharacterOption, api_url: ApiUrlOption = None) -> N
             print(f"{label}: {run['target']} {run['status']}({(run.get('finished_at') or '')[:16]})")
 
 
-def _relation_command(config: CliConfig, character: str, text: str, debug: bool) -> None:
+def _relation_command(config: CliConfig, persona: str, text: str, debug: bool) -> None:
     """対話中の /relation show と /relation set <値>(set はデバッグ表示のときだけ)。"""
     token = _access_token(config)
     headers = {"Authorization": f"Bearer {token}"}
@@ -731,7 +731,7 @@ def _relation_command(config: CliConfig, character: str, text: str, debug: bool)
             response = httpx.get(
                 f"{config.api_url}/v1/relationship",
                 headers=headers,
-                params={"character_id": character, "debug": str(debug).lower()},
+                params={"persona_id": persona, "debug": str(debug).lower()},
                 timeout=15,
             )
         else:
@@ -746,7 +746,7 @@ def _relation_command(config: CliConfig, character: str, text: str, debug: bool)
             response = httpx.put(
                 f"{config.api_url}/v1/relationship",
                 headers=headers,
-                json={"character_id": character, "value": value},
+                json={"persona_id": persona, "value": value},
                 timeout=15,
             )
     except httpx.HTTPError as exc:
@@ -760,7 +760,7 @@ def _relation_command(config: CliConfig, character: str, text: str, debug: bool)
         print(line)
 
 
-def _rating_payload(text: str, character: str, last_turn: tuple[Any, Any]) -> dict[str, Any] | None:
+def _rating_payload(text: str, persona: str, last_turn: tuple[Any, Any]) -> dict[str, Any] | None:
     """`/rate 4 5 3 4 メモ` を、評価の送信内容にする。形が違えば None。"""
     words = text.split()[1:]
     scores: list[int] = []
@@ -772,7 +772,7 @@ def _rating_payload(text: str, character: str, last_turn: tuple[Any, Any]) -> di
     if not scores or last_turn[0] is None or not last_turn[1]:
         return None
     axes = ("overall", "persona_fit", "naturalness", "empathy")
-    payload: dict[str, Any] = {"character_id": character, "session_id": last_turn[0], "turn_no": last_turn[1]}
+    payload: dict[str, Any] = {"persona_id": persona, "session_id": last_turn[0], "turn_no": last_turn[1]}
     payload |= dict(zip(axes, scores, strict=False))
     payload["note"] = " ".join(words)[:500]
     return payload
@@ -780,7 +780,7 @@ def _rating_payload(text: str, character: str, last_turn: tuple[Any, Any]) -> di
 
 @app.command()
 def chat(
-    character: Annotated[str, typer.Option("--character", help="キャラクタのID")],
+    persona: Annotated[str, typer.Option("--persona", help="ペルソナのID")],
     debug: Annotated[bool, typer.Option("--debug", help="デバッグ表示(マーカーと推定結果)")] = False,
     filter_mode: Annotated[
         str | None, typer.Option("--filter", help="感情フィルタ: on / off / both(省略時は、ユーザー設定)")
@@ -791,7 +791,7 @@ def chat(
     ] = None,
     api_url: ApiUrlOption = None,
 ) -> None:
-    """キャラクタと会話する。`/exit` で終了。"""
+    """ペルソナと会話する。`/exit` で終了。"""
     if filter_mode not in (None, "on", "off", "both"):
         raise _fail("--filter は on / off / both のいずれかで指定してください")
     if compose not in (None, "single", "two_stage"):
@@ -800,12 +800,12 @@ def chat(
     token = _access_token(config)
     last_turn: tuple[Any, Any] | None = None  # 直前の応答(報告に使う)
     print("会話を始めます。終了は /exit。/debug on|off、/filter on|off|both、/compose single|two_stage、/relation show、/memory list、/emotion list、/report(直前の応答の報告)、/rate(直前の応答の評価)、/settings proactive on|off が使えます。")
-    # キャラクタから話しかけたメッセージ(まだ見ていないもの)を、最初に表示する(§15.1 の M8)
+    # ペルソナから話しかけたメッセージ(まだ見ていないもの)を、最初に表示する(§15.1 の M8)
     pending = _request(config, "GET", "/v1/proactive") or {}
     for message in pending.get("messages", []):
-        if message.get("character_id") == character:
-            print(f"{message.get('name', character)}: {message['text']}")
-            _request(config, "POST", f"/v1/proactive/{character}/seen", json={"session_id": message["session_id"]})
+        if message.get("persona_id") == persona:
+            print(f"{message.get('name', persona)}: {message['text']}")
+            _request(config, "POST", f"/v1/proactive/{persona}/seen", json={"session_id": message["session_id"]})
             last_turn = (message["session_id"], message["turn_no"])
     try:
         while True:
@@ -838,21 +838,21 @@ def chat(
                 reason = reasons.get(words[0], "inappropriate") if words else "inappropriate"
                 note = " ".join(words[1:] if words and words[0] in reasons else words)
                 payload = {
-                    "character_id": character, "reason": reason, "note": note[:500],
+                    "persona_id": persona, "reason": reason, "note": note[:500],
                     "session_id": last_turn[0], "turn_no": last_turn[1],
                 }  # fmt: skip
                 if _request(config, "POST", "/v1/reports", json=payload) is not None:
                     print("直前の応答を、報告しました。ありがとうございます(応答の改善に使います)。")
                 continue
             if text == "/rate" or text.startswith("/rate "):
-                # /rate <総合> [キャラクタらしさ 自然さ 気持ちへの合い方] [メモ]   (どれも 1〜5。人間評価。§14)
+                # /rate <総合> [ペルソナらしさ 自然さ 気持ちへの合い方] [メモ]   (どれも 1〜5。人間評価。§14)
                 if last_turn is None:
                     print("評価する応答が、まだありません。", file=sys.stderr)
                     continue
-                payload = _rating_payload(text, character, last_turn)
+                payload = _rating_payload(text, persona, last_turn)
                 if payload is None:
                     print(
-                        "使い方: /rate <総合 1〜5> [キャラクタらしさ 自然さ 気持ちへの合い方(1〜5)] [メモ]  例: /rate 4 5 3 4 少し長い",
+                        "使い方: /rate <総合 1〜5> [ペルソナらしさ 自然さ 気持ちへの合い方(1〜5)] [メモ]  例: /rate 4 5 3 4 少し長い",
                         file=sys.stderr,
                     )
                     continue
@@ -863,32 +863,32 @@ def chat(
                 enabled = text.endswith("on")
                 if _request(config, "PUT", "/v1/settings", json={"association_enabled": enabled}) is not None:
                     print(
-                        "キャラクタが、つながりのある話題へ、自分から話を移すようにしました。"
+                        "ペルソナが、つながりのある話題へ、自分から話を移すようにしました。"
                         if enabled
-                        else "キャラクタが、自分から話題を移さないようにしました。"
+                        else "ペルソナが、自分から話題を移さないようにしました。"
                     )
                 continue
             if text in ("/settings proactive on", "/settings proactive off"):
                 enabled = text.endswith("on")
                 if _request(config, "PUT", "/v1/settings", json={"proactive_enabled": enabled}) is not None:
                     print(
-                        "しばらく会話がないとき、キャラクタから話しかけるようにしました(夜21時〜朝9時は話しかけません)。"
+                        "しばらく会話がないとき、ペルソナから話しかけるようにしました(夜21時〜朝9時は話しかけません)。"
                         if enabled
-                        else "キャラクタから話しかけないようにしました。"
+                        else "ペルソナから話しかけないようにしました。"
                     )
                 continue
             if text == "/relation show" or text.startswith("/relation set"):
-                _relation_command(config, character, text, debug)
+                _relation_command(config, persona, text, debug)
                 continue
             if text.startswith(("/memory", "/emotion")):
-                _memory_command(config, character, text, debug)
+                _memory_command(config, persona, text, debug)
                 continue
             if text.startswith("/"):
                 print("エラー: そのコマンドは、ありません。", file=sys.stderr)
                 continue
 
             token = _access_token(config)  # 長い会話でも、期限切れの前に更新する
-            body = {"channel": "cli", "character_id": character, "text": text}
+            body = {"channel": "cli", "persona_id": persona, "text": text}
             params = {"debug": str(debug).lower()}
             if filter_mode:
                 params["filter"] = filter_mode
@@ -916,7 +916,7 @@ def chat(
         print()
     finally:
         # セッションの終了処理(§10.3 の /exit)
-        _post(config, "/v1/sessions/close", _access_token(config), {"character_id": character})
+        _post(config, "/v1/sessions/close", _access_token(config), {"persona_id": persona})
     print("会話を終了しました。")
 
 

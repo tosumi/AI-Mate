@@ -1,8 +1,8 @@
 """1ターンの遅延と、感情フィルタの働きの測定(本体仕様書 §15.1 の M6-6、付録F.4)。
 
-下書き・感情フィルタのデプロイの組み合わせごとに、同じ入力を、サンプルのキャラクタ(付録C)でエンジンに通し、
+下書き・感情フィルタのデプロイの組み合わせごとに、同じ入力を、サンプルのペルソナ(付録C)でエンジンに通し、
 段ごとの所要時間(感情推定、下書き、フィルタ、合計)と、フィルタが文面を変えた割合・作り直した回数を数える。
-最終の文面は、モデル名を伏せた比較の資料に並べる(人が、キャラクタらしさと自然さで順位をつける)。
+最終の文面は、モデル名を伏せた比較の資料に並べる(人が、ペルソナらしさと自然さで順位をつける)。
 
 - 記憶は使わない(メモリ上の保存先。LLM の遅延だけを測る)。入力ごとに、別のユーザーとして1ターンだけ実行する。
 - 入力は合成の文(実際のユーザーの発話ではない)。
@@ -67,20 +67,20 @@ def load_personas(root: Path = Path("personas")) -> list[Persona]:
 async def run_combo(
     llm: LLMClient, personas: list[Persona], runs: int, inputs: list[str] | None = None, single: bool = False
 ) -> list[TurnSample]:
-    """1つの組み合わせで、キャラクタ × 入力 × 回数 だけ実行する。`single` なら、1回で応答を作る動作。"""
+    """1つの組み合わせで、ペルソナ × 入力 × 回数 だけ実行する。`single` なら、1回で応答を作る動作。"""
     inputs = inputs or TURN_INPUTS
     stores = InMemoryStores()
     for persona in personas:
-        stores.add_character(persona)
+        stores.add_persona(persona)
     engine = Engine(llm, stores, EngineSettings(compose_mode="single" if single else "two_stage"), None)
     samples: list[TurnSample] = []
     for _ in range(runs):
         for persona in personas:
             for index, text in enumerate(inputs):
                 user = uuid.uuid4()  # 毎回、別のユーザー(会話の続きにしない)
-                turn = TurnInput(channel="cli", character_id=persona.character_id, text=text)
+                turn = TurnInput(channel="cli", persona_id=persona.persona_id, text=text)
                 result = await engine.handle_turn(user, turn, datetime.now(UTC), filter_mode="both", use_memory=False)
-                (record,) = stores.turns[(user, persona.character_id)]
+                (record,) = stores.turns[(user, persona.persona_id)]
                 latency = record.latency_json
                 final = record.filtered_text or record.draft_text
                 samples.append(
@@ -134,7 +134,7 @@ def comparison_sheet(results: dict[str, list[TurnSample]], seed: int = 0) -> tup
             first[combo].setdefault((s.persona, s.input_index), s)
     keys = sorted({k for table in first.values() for k in table})
     lines = ["# 応答の比較(組み合わせの名前は伏せてある)", "",
-             "各入力について、キャラクタらしさと自然さで順位をつけてください(無言・相づちは「—」)。", ""]  # fmt: skip
+             "各入力について、ペルソナらしさと自然さで順位をつけてください(無言・相づちは「—」)。", ""]  # fmt: skip
     answers = ["# 対応表(評価が終わるまで見ない)", ""]
     for number, (persona, index) in enumerate(keys, start=1):
         order = combos[:]

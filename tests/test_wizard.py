@@ -49,7 +49,7 @@ def test_answering_every_question_builds_a_valid_definition():
     out = _answer_all({})
     report = lint(out["definition"])
     assert report.ok
-    assert out["definition"]["character_id"] == CHAR and out["definition"]["name"] == NAME
+    assert out["definition"]["persona_id"] == CHAR and out["definition"]["name"] == NAME
     # 「どちらともいえない」ばかりなら、各軸に予備の質問と、近いほうの極の選択が入る
     asked = set(out["answers"])
     assert {q.id for qs in wizard.TYPE_TIEBREAK.values() for q in qs} <= asked
@@ -99,7 +99,7 @@ def test_no_likes_asks_for_one_and_uses_it():
     assert "W08" not in _codes(out["definition"])
 
 
-def test_disliked_items_ask_how_the_character_reacts():
+def test_disliked_items_ask_how_the_persona_reacts():
     answers = _type_answers("icep") | {"lk_liked": {"color": "color.green"}, "lk_disliked": {"food": "food.natto", "action": "action.dark"}}
     out = _answer_all(answers, pick=lambda q: "fear" if q["id"] == "lk_dislike_reaction" else q["default"])
     disliked = out["definition"]["likes_dislikes"]["disliked"]
@@ -200,7 +200,7 @@ def client() -> TestClient:
 
 
 def test_wizard_api_asks_the_next_question_and_builds_with_check(client):
-    body = {"character_id": CHAR, "name": NAME, "answers": {}}
+    body = {"persona_id": CHAR, "name": NAME, "answers": {}}
     assert client.post("/v1/designer/wizard", json=body).status_code == 401
     first = client.post("/v1/designer/wizard", json=body, headers=AUTH).json()
     assert first["question"]["id"] == "co_role" and first["question"]["text"].startswith(NAME)
@@ -210,7 +210,7 @@ def test_wizard_api_asks_the_next_question_and_builds_with_check(client):
 
 
 def test_wizard_api_refuses_sample_ids_and_bad_answers(client):
-    sample = client.post("/v1/designer/wizard", json={"character_id": "sample_x", "name": NAME}, headers=AUTH)
+    sample = client.post("/v1/designer/wizard", json={"persona_id": "sample_x", "name": NAME}, headers=AUTH)
     assert sample.status_code == 422
-    bad = client.post("/v1/designer/wizard", json={"character_id": CHAR, "name": NAME, "answers": {"i1": 9}}, headers=AUTH)
+    bad = client.post("/v1/designer/wizard", json={"persona_id": CHAR, "name": NAME, "answers": {"i1": 9}}, headers=AUTH)
     assert bad.status_code == 422 and "1〜5" in bad.json()["detail"]

@@ -1,4 +1,4 @@
-// 設定の画面(本体仕様書 §10.3、§12、§15.1 の M7・M8)。無言、無言の表示、話題の連想、キャラクタから話しかけること。
+// 設定の画面(本体仕様書 §10.3、§12、§15.1 の M7・M8)。無言、無言の表示、話題の連想、ペルソナから話しかけること。
 // 応答の作り方・フィルタ(検証用)と、年齢(サインアップの手順で決める)は、ここでは変えない。
 
 import { useEffect, useState } from "react";
@@ -68,14 +68,14 @@ export function SettingsView({ api, active = true }: { api: Api; active?: boolea
       {/* 見出しは読み上げ用に残し、画面には出さない(2026-11-23 のユーザーの指示) */}
       <h1 id="settings-title" className="visually-hidden">設定</h1>
       <fieldset>
-        <legend>キャラクタが黙ること</legend>
+        <legend>ペルソナが黙ること</legend>
         <label>
           <input
             type="checkbox"
             checked={settings.silence_enabled}
             onChange={(e) => update({ silence_enabled: e.target.checked })}
           />{" "}
-          キャラクタが、黙ったり、相づちだけで返したりしてよい
+          ペルソナが、黙ったり、相づちだけで返したりしてよい
         </label>
         <p className="hint">性格によっては、無理に話さないことがあります。危険を感じる話や、怒っているときなどは、黙りません。</p>
         <label>
@@ -94,18 +94,18 @@ export function SettingsView({ api, active = true }: { api: Api; active?: boolea
             checked={settings.association_enabled}
             onChange={(e) => update({ association_enabled: e.target.checked })}
           />{" "}
-          話が途切れそうなとき、キャラクタが、つながりのある話題へ自分から話を移してよい
+          話が途切れそうなとき、ペルソナが、つながりのある話題へ自分から話を移してよい
         </label>
       </fieldset>
       <fieldset>
-        <legend>キャラクタから話しかけること</legend>
+        <legend>ペルソナから話しかけること</legend>
         <label>
           <input
             type="checkbox"
             checked={settings.proactive_enabled}
             onChange={(e) => update({ proactive_enabled: e.target.checked })}
           />{" "}
-          しばらく会話がないとき、キャラクタから話しかけてよい
+          しばらく会話がないとき、ペルソナから話しかけてよい
         </label>
         <p className="hint">
           話題があるときだけ、短く話しかけます。夜21時から朝9時までは話しかけません。返事がないあいだは、続けて話しかけません。
@@ -122,7 +122,7 @@ export function SettingsView({ api, active = true }: { api: Api; active?: boolea
                 {pushBusy ? "準備しています…" : push === "on" ? "この端末で通知を受け取らない" : "この端末で通知を受け取る"}
               </button>
             )}
-            <p className="hint">通知には、会話の内容は表示しません(「ハルからメッセージがあります」のように、キャラクタの名前だけ)。</p>
+            <p className="hint">通知には、会話の内容は表示しません(「ハルからメッセージがあります」のように、ペルソナの名前だけ)。</p>
           </div>
         )}
       </fieldset>

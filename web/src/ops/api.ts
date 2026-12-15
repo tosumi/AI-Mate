@@ -6,21 +6,21 @@ import { ApiError, type TokenSource } from "../api";
 export type Me = { roles: string[]; permissions: string[] };
 export type ReportStatus = "open" | "in_progress" | "resolved";
 export type ReportSummary = {
-  report_id: string; user: string; character_id: string; session_id: string | null; turn_no: number | null;
+  report_id: string; user: string; persona_id: string; session_id: string | null; turn_no: number | null;
   reason: string; has_note: boolean; status: ReportStatus; created_at: string; ops_updated_at: string | null;
 };
 export type Finding = { layer: string; category: string; severity: string; detector: string; score: number | null; action: string };
 export type Guardrails = {
   ts: string | null; response_mode: string | null; filter_mode: string | null; safety_flags: string[] | null;
   silence_reason: string | null; gate_rule_hits_json: unknown; system_notices: unknown;
-  character_version: number | null; compose_mode: string | null; reply_model: string | null; reply_prompt_version: string | null;
+  persona_version: number | null; compose_mode: string | null; reply_model: string | null; reply_prompt_version: string | null;
   screening: Finding[];
 };
 export type ReportDetail = ReportSummary & {
   note: string | null; ops_memo: string | null; ops_updated_by: string | null; guardrails: Guardrails | null;
 };
 export type RatingRow = {
-  character_id: string; character_version: number | null; compose_mode: string | null; reply_model: string | null;
+  persona_id: string; persona_version: number | null; compose_mode: string | null; reply_model: string | null;
   reply_prompt_version: string | null; response_mode: string | null; raters: number; n: number;
   overall: number | null; persona_fit: number | null; naturalness: number | null; empathy: number | null; low: number | null;
 };
@@ -34,9 +34,9 @@ export type MetricPanel = { id: string; title: string; configured: boolean; avai
 export type SystemMetrics = { period: Period; interval: string; start: string; end: string; generated_at: string; panels: MetricPanel[] };
 
 export type PersonaVersion = { version: number; version_label: string | null; status: string; created_at: string };
-export type PersonaCharacter = { character_id: string; name: string; versions: PersonaVersion[] };
+export type PersonaEntry = { persona_id: string; name: string; versions: PersonaVersion[] };
 export type PersonaSubmission = {
-  submission_id: string; character_id: string; version_label: string; name: string | null; submitted_by: string; submitted_at: string;
+  submission_id: string; persona_id: string; version_label: string; name: string | null; submitted_by: string; submitted_at: string;
   status: "pending" | "approved" | "rejected"; decided_by: string | null; decided_at: string | null; published_version: number | null;
 };
 export type PersonaFinding = { code: string; level: string; message: string; path: string };
@@ -106,7 +106,7 @@ export class OpsApi {
     return this.request("GET", `/system/metrics?${query({ period })}`);
   }
 
-  personas(): Promise<{ characters: PersonaCharacter[]; pending: PersonaSubmission[] }> {
+  personas(): Promise<{ personas: PersonaEntry[]; pending: PersonaSubmission[] }> {
     return this.request("GET", "/personas");
   }
 
@@ -130,7 +130,7 @@ export class OpsApi {
     return this.request("POST", "/personas/submissions", { definition });
   }
 
-  approvePersona(id: string, notes: string): Promise<{ published_version: number; character_id: string; version_label: string }> {
+  approvePersona(id: string, notes: string): Promise<{ published_version: number; persona_id: string; version_label: string }> {
     return this.request("POST", `/personas/submissions/${encodeURIComponent(id)}/approve`, { notes: notes || null });
   }
 
@@ -138,20 +138,20 @@ export class OpsApi {
     return this.request("POST", `/personas/submissions/${encodeURIComponent(id)}/reject`, { notes: notes || null });
   }
 
-  rollbackPersona(characterId: string, to: string): Promise<{ published_version: number }> {
-    return this.request("POST", `/personas/${encodeURIComponent(characterId)}/rollback`, { to });
+  rollbackPersona(personaId: string, to: string): Promise<{ published_version: number }> {
+    return this.request("POST", `/personas/${encodeURIComponent(personaId)}/rollback`, { to });
   }
 
-  deprecatePersona(characterId: string): Promise<{ deprecated: number }> {
-    return this.request("POST", `/personas/${encodeURIComponent(characterId)}/deprecate`);
+  deprecatePersona(personaId: string): Promise<{ deprecated: number }> {
+    return this.request("POST", `/personas/${encodeURIComponent(personaId)}/deprecate`);
   }
 
-  personaDiff(characterId: string, first: number, second: number): Promise<{ changes: { path: string; before: unknown; after: unknown }[] }> {
-    return this.request("GET", `/personas/${encodeURIComponent(characterId)}/diff?${query({ first: String(first), second: String(second) })}`);
+  personaDiff(personaId: string, first: number, second: number): Promise<{ changes: { path: string; before: unknown; after: unknown }[] }> {
+    return this.request("GET", `/personas/${encodeURIComponent(personaId)}/diff?${query({ first: String(first), second: String(second) })}`);
   }
 
-  previewScenarios(characterId?: string): Promise<{ scenarios: { id: string; title: string }[] }> {
-    return this.request("GET", `/personas/scenarios?${query({ character_id: characterId })}`);
+  previewScenarios(personaId?: string): Promise<{ scenarios: { id: string; title: string }[] }> {
+    return this.request("GET", `/personas/scenarios?${query({ persona_id: personaId })}`);
   }
 
   previewChat(definition: Record<string, unknown>, sessionId: string | null, text: string): Promise<{ session_id: string; actions: PreviewAction[] }> {
