@@ -10,7 +10,7 @@ from typing import Any
 
 from mycompanion.emotion.models import CATEGORY_NAMES
 
-PROMPT_VERSION = "emotion-v5"
+PROMPT_VERSION = "emotion-v6"
 
 SYSTEM_PROMPT = """\
 あなたは、日本語の対話における話し手の感情を推定する分析器です。
@@ -76,6 +76,18 @@ SYSTEM_PROMPT = """\
     third_party=第三者の話。generic=一般論、または行為ではない。
   person_attribute_ref: 色などの語が、**人の体・外見・属性**(肌、髪、目、人種・民族の呼び方)を指しているとき true。
   idiom: 語が、慣用句・比喩・別の意味で使われているとき true(「青春」「赤字」「白黒つける」「Apple の新製品」「金曜日」)。
+- situations: <utterance> で話された、人の身に起きた出来事。該当するものだけを、最大2件。なければ空の配列。
+  **話し手の感情ではなく、何が起きたかで決める**(笑って話していても、起きたことが不当な扱いなら injustice)。
+  injustice=不当な扱いや裏切りを受けた(約束を破られた、濡れ衣を着せられた)。
+  loss=死別、別離、大切なものを失った。setback=失敗した、思いどおりにならなかった。
+  hardship=病気・けが・疲れ・眠れないなど、体や心がつらい状態が続いている。
+  achievement=やり遂げた、合格した、努力が実った。good_plan=楽しみな予定がある、うれしいことが起きた。
+  kindness=誰かに親切にした、親切にされた。dishonesty=**話し手自身が**、ほかの人に嘘をついた・ごまかした・約束を破った。
+  confidence は「その出来事が話された」ことの確信度。intensity は出来事の重さ(日常の小さなことは低く、人生に関わることは高く)。
+  whose: user=話し手自身に起きた。close_other=家族や友人など身近な人。distant=ニュースや知らない人。
+    fiction=物語・ゲーム・夢・「もし〜なら」の仮定。
+  意見や好み(「〜は最高だ」)、あいさつ、質問、天気や事実の報告、対話の相手(キャラクタ)への言葉は、出来事に入れない。
+  どれにもはっきり当てはまらなければ、入れない。
 """
 
 
@@ -176,6 +188,24 @@ OUTPUT_SCHEMA: dict[str, Any] = _object(
                     "involvement": {"type": "string", "enum": ["with_character", "user", "third_party", "generic"]},
                     "person_attribute_ref": {"type": "boolean"},
                     "idiom": {"type": "boolean"},
+                }
+            ),
+        },
+        # 出来事は、必ず最後に置く。speech_acts の近くに置くと、第三者への愚痴を敵意と取り違えやすい(付録F.6)
+        "situations": {
+            "type": "array",
+            "items": _object(
+                {
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "injustice", "loss", "setback", "hardship",
+                            "achievement", "good_plan", "kindness", "dishonesty",
+                        ],
+                    },
+                    "confidence": _number(0, 1),
+                    "intensity": _number(0, 1),
+                    "whose": {"type": "string", "enum": ["user", "close_other", "distant", "fiction"]},
                 }
             ),
         },

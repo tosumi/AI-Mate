@@ -147,6 +147,10 @@ ASSOCIATE_HINT = (
     "問いかけは軽く、答えなくてもよい形にします。橋渡しの言い方: "
 )
 
+# 応答の指示に渡す好き嫌い(§8.1)。この強さ以上のものを、好き・苦手のそれぞれで、この数まで
+TASTE_MIN = 0.3
+TASTE_LIMIT = 10
+
 # 応答の長さの指示文(§8.2)
 LENGTH_TEXT = {
     "short": "ごく短く(1文。長くても2文)。",
@@ -325,12 +329,28 @@ def describe_user_state(estimate: EmotionEstimate) -> str:
     return "。".join(parts) + "。"
 
 
+def _tastes(persona: Persona, sign: int) -> list[str]:
+    """応答の指示に渡す、ペルソナの好き(sign = 1)または苦手(-1)な話題。はっきりした好みだけを、強い順に渡す。"""
+    items = [(abs(float(p.get("affinity", 0))), str(p["topic"])) for p in persona.preferences
+             if p.get("topic") and float(p.get("affinity", 0)) * sign >= TASTE_MIN]  # fmt: skip
+    return [topic for _, topic in sorted(items, key=lambda item: -item[0])[:TASTE_LIMIT]]
+
+
 def _expression_text(expression: dict[str, Any] | None) -> str:
     if not expression:
         return ""
+    name = EMOTION_NAMES_JA.get(expression["emotion"], expression["emotion"])
+    if expression.get("stage") == "seep":
+        return (
+            f"{name}が少し動いている。名指しせず、言葉の選び方や間に、わずかに表れる程度にする。"
+            # これがないと、どのペルソナも同じ言い回しに寄る(付録F.7)
+            "「胸が詰まる」「言葉に詰まる」「引っかかる」のような、誰でも言いそうな言い回しは使わず、"
+            "このキャラクタらしい見方と言葉で表す。"
+            f"(きっかけ: {expression['cause']})"
+        )
     level = float(expression["level"])
     amount = "ごく控えめに" if level < 0.35 else "控えめに" if level < 0.65 else "はっきりと"
-    text = f"{EMOTION_NAMES_JA.get(expression['emotion'], expression['emotion'])}を、{amount}、一言だけ。"
+    text = f"{name}を、{amount}、一言だけ。"
     if expression.get("cause"):
         # 何に対する感情かを、取り違えないようにする(例: きつい言葉で悲しいのに、話題の喜びを表出しない)
         text += f"(きっかけ: {expression['cause']})"
@@ -664,6 +684,10 @@ class Engine:
             persona_stage=outcome.response_stage,
             adaptability=adaptability,
             preferences=preferences,
+            situation_causes=calc.events.situation_causes,
+            situation_kinds=calc.events.situation_kinds,
+            seep_ratio=settings.expression_seep_ratio,
+            anger_in_distress=settings.situation_anger_in_distress,
         )
 
         # --- 想起の確定と、話題選択(§9.9.1、§8.7) ---
@@ -773,10 +797,11 @@ class Engine:
                 dctx = replace(
                     dctx, length=LENGTH_TEXT[directive.length],
                     directive=draft_prompt.directive_block(
-                        strategy=directive.strategy_text(), tone=planner.TONE_TEXT[directive.tone],
+                        strategy=directive.strategy_text(), tone=planner.tone_text(directive.tone, crisis),
                         length=LENGTH_TEXT[directive.length], avoid=list(directive.avoid),
                         ask_clarify=directive.ask_clarify, user_state=describe_user_state(estimate),
                         companion_expression=_expression_text(directive.companion_expression), crisis=crisis,
+                        likes=_tastes(persona, 1), dislikes=_tastes(persona, -1),
                     ),
                 )  # fmt: skip
             emit = _safe_events(events)
@@ -1067,6 +1092,7 @@ class Engine:
                 crisis=crisis,
                 persona_request=estimate.persona_request.kind != "none",
                 distress=distress,
+                situations=list(estimate.situations),
             ),
             state.rule_counters,
             state.event_session_total,
@@ -1255,7 +1281,7 @@ class Engine:
         fctx = FilterContext(
             user_text=text,
             strategy=directive.strategy_text(),
-            tone=planner.TONE_TEXT[directive.tone],
+            tone=planner.tone_text(directive.tone, crisis),
             length=LENGTH_TEXT[directive.length],
             avoid=list(directive.avoid),
             ask_clarify=directive.ask_clarify,
@@ -1411,6 +1437,7 @@ class Engine:
                 "rules": commit.state.triggers.get("rules", []),
                 "events": [h for h in turn.emotion_rule_hits_json if h.get("kind") == "event"],
                 "event_effects": commit.state.triggers.get("event_effects", {}),
+                "situation_effects": commit.state.triggers.get("situation_effects", {}),
                 "sheet": [h for h in turn.emotion_rule_hits_json if h.get("kind") == "sheet"],
                 "sheet_effects": commit.state.triggers.get("sheet_effects", {}),
             },

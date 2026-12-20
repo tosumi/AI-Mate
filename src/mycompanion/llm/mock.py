@@ -15,6 +15,7 @@ from mycompanion.emotion.models import (
     PersonaRequest,
     Risk,
     RuleMatch,
+    Situation,
     SpeechAct,
     TopicTag,
     Vad,
@@ -71,6 +72,18 @@ _SPEECH_ACTS = [
     ("question_about_character", r"(あなた|きみ|君)(の|は).*[?？]|好きな.*は[?？]", 0.6),
     ("self_disclosure", r"実は|打ち明け|誰にも言ってない", 0.6),
     ("greeting", r"^(おはよう|こんにちは|こんばんは|ただいま|はじめまして)", 0.5),
+]
+
+# 話し手が話した出来事 → (パターン, 強さ)。簡易的に拾う
+_SITUATIONS = [
+    ("injustice", r"横取り|裏切られ|濡れ衣", 0.8),
+    ("loss", r"死んじゃ|亡くなっ", 0.9),
+    ("setback", r"落ちちゃ|落ちた|失敗", 0.8),
+    ("hardship", r"眠れな|体調が悪|熱が出", 0.8),
+    ("achievement", r"受かった|合格した", 0.8),
+    ("good_plan", r"明日から旅行", 0.8),
+    ("kindness", r"席を譲", 0.8),
+    ("dishonesty", r"嘘をついて断", 0.8),
 ]
 
 _TOPIC = re.compile(r"([^\s、。!?!?]{1,15}?)(?:の話|について)")
@@ -145,6 +158,11 @@ class MockLLMClient:
                 for name, pattern, strength in _SPEECH_ACTS
                 if re.search(pattern, text)
             ][:3],
+            situations=[
+                Situation(kind=kind, confidence=0.9, intensity=strength, whose="user")
+                for kind, pattern, strength in _SITUATIONS
+                if re.search(pattern, text)
+            ][:2],
         )
         # 話題ルール: 話題名(「・」で区切った語のどれか)が発話に含まれていれば、関連ありとする
         matches = {

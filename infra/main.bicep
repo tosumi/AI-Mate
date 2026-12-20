@@ -35,6 +35,9 @@ param devClientIp string = ''
 @description('Azure OpenAI のデプロイ。役割ごとのデプロイ名は、環境変数 AZURE_OPENAI_DEPLOYMENT_* と一致させる')
 param openAiDeployments array = [
   // チャット系は Data Zone Standard(APAC 域内)。Global Standard は使わない(方針B)
+  // 感情推定(2026-12-19 に gpt-5.4-mini から変更。本体仕様書 §11.1、付録F.5)
+  { name: 'gpt-6-luna', model: 'gpt-6-luna', version: '2026-09-22', sku: 'DataZoneStandard', capacity: 50 }
+  // 短期記憶の書き込み。感情推定を戻すときにも使う
   { name: 'gpt-5-4-mini', model: 'gpt-5.4-mini', version: '2026-03-17', sku: 'DataZoneStandard', capacity: 50 }
   { name: 'gpt-6-1-sol', model: 'gpt-6.1-sol', version: '2026-09-29', sku: 'DataZoneStandard', capacity: 50 }
   // 応答の生成の候補(§15.1 の M6-6 で評価)
@@ -465,7 +468,7 @@ resource containerEnv 'Microsoft.App/managedEnvironments@2024-03-01' = if (deplo
 
 // API と定期ジョブで共通の環境変数(値は、リソースの出力とパラメータから。秘密情報は Key Vault 参照)
 var deploymentNames = {
-  emotion: 'gpt-5-4-mini'
+  emotion: 'gpt-6-luna'
   planner: 'gpt-5-4-mini'
   memoryWrite: 'gpt-5-4-mini'
   consolidation: 'gpt-6-1-sol'
@@ -477,6 +480,8 @@ var appEnv = [
   { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
   { name: 'AZURE_OPENAI_ENDPOINT', value: openAi.properties.endpoint }
   { name: 'AZURE_OPENAI_DEPLOYMENT_EMOTION', value: deploymentNames.emotion }
+  // 推論の量は、モデルと組で決める(gpt-5-4-mini に戻すときは low)
+  { name: 'AZURE_OPENAI_REASONING_EMOTION', value: 'none' }
   { name: 'AZURE_OPENAI_DEPLOYMENT_PLANNER', value: deploymentNames.planner }
   { name: 'AZURE_OPENAI_DEPLOYMENT_MEMORY_WRITE', value: deploymentNames.memoryWrite }
   { name: 'AZURE_OPENAI_DEPLOYMENT_DRAFT', value: draftDeployment }

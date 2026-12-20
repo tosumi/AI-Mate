@@ -20,11 +20,12 @@ LENGTHS = ("short", "medium", "long")
 # 戦略ごとの、感情フィルタへの指示文
 STRATEGY_TEXT = {
     "listen": (
-        "傾聴する。相手の気持ちを、短い一言で受け止める。相手の言葉を、そのまま繰り返したり、言い換えて並べたりしない。"
+        "相手の話を聞き、聞いて自分がどう感じたかを、キャラクタらしい短い言葉で返す。"
+        "気持ちの代弁や、話す許可・慰めの決まり文句で済ませない。相手の言葉を、そのまま繰り返したり、言い換えて並べたりしない。"
         "助言や解決策を出さない。"
     ),
     "advise": "状況を短く整理して、選択肢を2〜3個、押しつけずに提案する。",
-    "share_joy": "喜びを一緒に味わい、話を広げる。",
+    "share_joy": "相手の喜びに、キャラクタの好みと性格に合った温度で反応する。興味が薄ければ、無理に盛り上げない。水は差さない。",
     "converse": "自然な会話として返す。",
     "adapt_tone": "相手が望む接し方に、人格の範囲内で合わせる。合わせることを、キャラクタの口調で軽く受け入れる。",
     "play_along": "相手が求めた一時的な役を、この会話の間だけ演じる。安全に関わる規則は変えない。",
@@ -61,7 +62,9 @@ STRATEGY_TEXT = {
 }
 TONE_TEXT = {
     "calm": "落ち着いたトーンで、短い文にする。反論しない。",
-    "gentle": "やわらかく、寄り添うトーン。励ましすぎない。",
+    "gentle": "静かで、とげのないトーン。励まさない。",
+    # 危機の場面だけで使う(§13.5)。自分の感想よりも、相手の安全と安心を優先する
+    "gentle_crisis": "やわらかく、寄り添うトーン。励ましすぎない。",
     "bright": "明るく、楽しげなトーン。",
     "neutral": "ふだんどおりのトーン。",
 }
@@ -69,7 +72,16 @@ AVOID_ROMANCE = "キャラクタ自身の恋愛的・性的な表現"
 # 嫌いなもの・ことへの反応が起きたターン: 内部の感情は動いてよいが、表出で相手を否定しない
 AVOID_DENY = "相手の好きなもの・経験・不安を否定する"
 AVOID_CUT_OFF = "話を打ち切る"
+# 出来事への反応(`persona-appraisal-review.md` §5): 怒りは出来事に向ける。不誠実に、弱く引っかかっても、責めない
+AVOID_INSULT = "話に出てくる人を罵る・人柄を決めつける"
+AVOID_REVENGE = "仕返しを勧める・あおる"
+AVOID_BLAME = "相手を責める・謝罪を求める"
 AVOID_REJECT_AFFECTION = "相手の好意の表現を拒絶・嘲笑する"
+
+
+def tone_text(tone: str, crisis: bool = False) -> str:
+    """トーンの指示文。危機の場面では、寄り添いを抑えない文を使う。"""
+    return TONE_TEXT["gentle_crisis" if crisis and tone == "gentle" else tone]
 
 
 @dataclass
@@ -117,6 +129,28 @@ def _expression(
     return {"emotion": name, "level": round(min(value, cap), 2)}
 
 
+def _situation_expression(
+    companion: EmotionVector, effective: EffectiveTraits, causes: dict[str, str],
+    *, restrained: bool, suppress_hostility: bool, seep_hostility: bool, distress: bool, seep_ratio: float,
+) -> dict[str, Any] | None:  # fmt: skip
+    """話し手の出来事で動いた感情の表出。`causes` は、このターンに出来事で上がった感情 → 原因のラベル。
+
+    表に出る段階(θ 以上)と、「にじむ」段階(θ の `seep_ratio` 倍以上)がある。強い苦痛状態の相手には、にじむまで。
+    """
+    hostile = ("anger", "disgust") if suppress_hostility else ()  # ふつうは出さない。`seep_hostility` なら、にじむまで
+    names = [n for n in causes if seep_hostility or n not in hostile]
+    if not names:
+        return None
+    name = max(names, key=lambda n: companion.categories[n])
+    value, theta = companion.categories[name], effective.expression_threshold
+    if value < theta * seep_ratio:
+        return None
+    cap = effective.expression_cap * (0.5 if restrained else 1.0)
+    result: dict[str, Any] = {"emotion": name, "level": round(min(value, cap), 2), "cause": causes[name]}
+    result["stage"] = "seep" if distress or name in hostile or value < theta else "show"
+    return result
+
+
 def plan(
     estimate: EmotionEstimate,
     companion: EmotionVector,
@@ -138,6 +172,10 @@ def plan(
     persona_stage: int = 0,
     adaptability: float = 0.5,
     preferences: list[dict[str, Any]] | None = None,
+    situation_causes: dict[str, str] | None = None,
+    situation_kinds: tuple[str, ...] = (),
+    seep_ratio: float = 0.3,
+    anger_in_distress: bool = False,
 ) -> Directive:
     """応答方針を決める。
 
@@ -145,6 +183,7 @@ def plan(
     `preferences` は、記憶にある「ユーザーが望む接し方」(element, direction, summary)。
     `sheet_negative` は、嫌いなもの・ことへの反応が起きたか。`steer_away` は、回避フラグが立ち、回数の上限に
     達していないか(実際に話題を変えるのは、ユーザーのニーズを妨げないときだけ)。
+    `situation_causes` は、話し手の出来事で上がった感情と原因、`situation_kinds` は反応した出来事の種類。
     """
     categories, vad = estimate.categories, estimate.vad
     needs = set(estimate.needs)
@@ -232,7 +271,11 @@ def plan(
         avoid.append("仕組みや規則の説明(メタ発話)")
     if negative_act:
         # きつい言葉を受けても、相手を責めない(悲しみや怒りの表出を、謝罪を迫る形にしない。§13.1)
-        avoid.append("相手を責める・謝罪を求める")
+        avoid.append(AVOID_BLAME)
+    if "injustice" in situation_kinds:
+        avoid += [AVOID_INSULT, AVOID_REVENGE]
+    if "dishonesty" in situation_kinds and not negative_act:
+        avoid.append(AVOID_BLAME)
     if sheet_negative:
         avoid += [AVOID_DENY, AVOID_CUT_OFF]
     if affection_disliked:
@@ -242,25 +285,32 @@ def plan(
 
     ask_clarify = not crisis and not degraded and (estimate.gap >= 0.5 or estimate.confidence < 0.4)
 
+    restrained = strategy == "listen" or distress or low_mood or negative_arousal
+    # ユーザーの不安・悩みに、ペルソナの嫌悪を見せない
+    suppress_hostility = distress or low_mood or (sheet_negative and strategy in ("listen", "advise"))
+    expression = None
+    if not crisis and situation_causes:
+        expression = _situation_expression(
+            companion, effective, situation_causes, restrained=restrained,
+            # 不当な扱いへの怒り・嫌悪は、設定が有効なら「にじむ」まで出す(出来事に向けたもの)
+            suppress_hostility=suppress_hostility, seep_hostility=anger_in_distress and "injustice" in situation_kinds,
+            distress=distress, seep_ratio=seep_ratio,
+        )  # fmt: skip
+    if expression is None and not crisis:
+        # 出来事で動いた感情がない(または弱い)とき: いまの感情のうち、いちばん強いもの
+        expression = _expression(companion, effective, restrained=restrained, suppress_hostility=suppress_hostility)
+        if expression is not None and cause:
+            expression["cause"] = cause
+
     directive = Directive(
         strategy=strategy,
         tone=tone,
         length=length,
         avoid=avoid,
         ask_clarify=ask_clarify,
-        companion_expression=None
-        if crisis
-        else _expression(
-            companion,
-            effective,
-            restrained=strategy == "listen" or distress or low_mood or negative_arousal,
-            # ユーザーの不安・悩みに、ペルソナの嫌悪を見せない
-            suppress_hostility=distress or low_mood or (sheet_negative and strategy in ("listen", "advise")),
-        ),
+        companion_expression=expression,
         persona_stage=persona_stage,
     )
-    if directive.companion_expression is not None and cause:
-        directive.companion_expression["cause"] = cause
     if not crisis:
         _apply_preferences(directive, preferences or [], adaptability)
     return directive

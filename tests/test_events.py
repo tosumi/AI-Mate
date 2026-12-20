@@ -55,6 +55,8 @@ def test_catalog_is_closed_and_excludes_unsafe_triggers():
     assert set(ev.EVENT_CATALOG) == {
         "gratitude", "apology", "praise", "hostility", "question_about_character", "self_disclosure", "greeting",
         "session_gap",
+        # 話し手が話した出来事(既定は無効。`test_situation_rules.py`)
+        "injustice", "loss", "setback", "hardship", "achievement", "good_plan", "kindness", "dishonesty",
     }  # fmt: skip
     # 不作為・利用量・別れ・人格への要求などは、語彙にない(トリガーにできない)
     for forbidden in ("farewell", "absence", "no_reply", "usage", "persona_request", "cooldown", "silence"):
@@ -332,7 +334,7 @@ def test_lint_checks_event_rules():
 def test_samples_have_valid_event_rules_and_moved_gratitude_out_of_topics():
     for persona_id in ("sample_kuchibeta", "sample_kamoku", "sample_hitonatsukoi", "sample_oshaberi"):
         report = lint(pio.load_raw(pio.persona_path(persona_id)))
-        assert report.ok and 3 <= len(report.definition.event_rules) <= 10
+        assert report.ok and 3 <= len([r for r in report.definition.event_rules if r.trigger.kind != "situation"]) <= 10
         assert any(f.code == "I04" for f in report.findings)
     minato = lint(pio.load_raw(pio.persona_path("sample_kuchibeta"))).definition
     # 「感謝されること」は、話題ではなく発話行為(嗜好の導出にも、入らない)

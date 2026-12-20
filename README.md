@@ -234,7 +234,7 @@ The rest of this document is the detailed developer documentation (Japanese).
 | 項目 | 決定 |
 |---|---|
 | クラウド | Microsoft Azure(クラウド先行) |
-| LLM・埋め込み | Azure OpenAI(Japan East)。データ所在地は**APAC域内**(Data Zone Standard)。感情推定: `gpt-5.4-mini`(低遅延優先)、応答の生成と感情フィルタ: `gpt-6.2-sol`(2026-11-20 に、読み比べと遅延の実測で選定)、記憶の整理(日次・月次): `gpt-6.1-sol`(精度優先)、埋め込み: `text-embedding-3-large`(1,536次元) |
+| LLM・埋め込み | Azure OpenAI(Japan East)。データ所在地は**APAC域内**(Data Zone Standard)。感情推定: `gpt-6-luna`(2026-12-19 に、正確さ・遅延・安全の回帰で選定)、短期記憶の書き込み: `gpt-5.4-mini`、応答の生成と感情フィルタ: `gpt-6.2-sol`(2026-11-20 に、読み比べと遅延の実測で選定)、記憶の整理(日次・月次): `gpt-6.1-sol`(精度優先)、埋め込み: `text-embedding-3-large`(1,536次元) |
 | 記憶・状態・関係値 | PostgreSQL + pgvector(トランザクション、一意制約、削除の連鎖、ベクトル検索)。セッション内のワーキングセットも、状態更新と同じトランザクションで扱うためここに置く |
 | ログ・時系列 | Cosmos DB(TTLつき。会話の原文、感情の推定の記録、セキュリティの検出記録) |
 | アカウント削除 | 記憶・感情・会話・セキュリティの検出記録を削除。監査ログは`user_id`を仮名化して保持(保持期間は法務の確認後に確定) |

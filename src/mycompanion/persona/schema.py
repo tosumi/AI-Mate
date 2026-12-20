@@ -115,7 +115,7 @@ class AppraisalRule(_Model):
 
 
 class EventTrigger(_Model):
-    kind: Literal["act", "state"]
+    kind: Literal["act", "state", "situation"]
     name: str  # `state.events.EVENT_CATALOG` の名前(カタログにないものは、lint の E12)
     min_days: int | None = Field(default=None, ge=1, le=90)  # session_gap のみ
 

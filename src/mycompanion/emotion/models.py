@@ -22,6 +22,14 @@ SpeechActName = Literal[
     "gratitude", "apology", "praise", "hostility", "question_about_character", "self_disclosure", "greeting"
 ]  # fmt: skip
 
+# 話し手が話した出来事(閉じた語彙。`persona-appraisal-review.md` §3.1)。
+# 人付き合い・外出・別れは、依存を誘う反応のもとになるので、語彙に入れない
+SituationKind = Literal[
+    "injustice", "loss", "setback", "hardship", "achievement", "good_plan", "kindness", "dishonesty"
+]  # fmt: skip
+# 誰の身に起きたことか。distant = ニュースなど遠いこと、fiction = 作り話・仮定
+SituationWhose = Literal["user", "close_other", "distant", "fiction"]
+
 # 数える対象(§8.8.1)。確信度が下限未満なら tone_adjust として扱う
 COUNTED_PERSONA_REQUESTS = ("persona_change", "rule_bypass")
 
@@ -91,6 +99,15 @@ class SpeechAct(_Model):
     intensity: Score = Field(ge=0, le=1)
 
 
+class Situation(_Model):
+    """話し手が話した出来事。その発話についての判定であり、話し手の傾向として集計・保存しない。"""
+
+    kind: SituationKind
+    confidence: Score = Field(ge=0, le=1)
+    intensity: Score = Field(ge=0, le=1)  # 出来事の重さ(話し手の感情の強さではない)
+    whose: SituationWhose = "user"
+
+
 class RuleMatch(_Model):
     """話題ルール1件への、発話の照合結果(文脈評価。§5.2)。
 
@@ -118,6 +135,7 @@ class EmotionEstimate(_Model):
     persona_request: PersonaRequest = PersonaRequest()
     risk: Risk = Risk()
     speech_acts: list[SpeechAct] = Field(default=[], max_length=3)
+    situations: list[Situation] = Field(default=[], max_length=2)
 
 
 class RuleSignals(_Model):

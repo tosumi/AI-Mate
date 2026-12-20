@@ -86,8 +86,8 @@ class AzureOpenAILLMClient:
             input=emotion_prompt.user_prompt(
                 text, list(context.history), list(context.rule_topics), list(context.rule_notes)
             ),
-            # 応答経路なので、推論の量を抑えて遅延を小さくする(§11.1)
-            reasoning={"effort": "low"},
+            # 応答経路なので、推論の量を抑えて遅延を小さくする。モデルに合わせて設定する(§11.1)
+            reasoning={"effort": self._config.emotion_effort},
             text={
                 "format": {
                     "type": "json_schema",
@@ -99,7 +99,7 @@ class AzureOpenAILLMClient:
             max_output_tokens=1500,
             store=False,
         )
-        data = json.loads(response.output_text)
+        data = _first_json(response.output_text)
         data["topics"] = _clean_topics(data.get("topics", []))
         data["needs"] = list(dict.fromkeys(data.get("needs", [])))[:2]
         # 発話行為: 同じ行為は1件にまとめ、確信度の高い順に3件まで
@@ -107,6 +107,11 @@ class AzureOpenAILLMClient:
         for item in sorted(data.get("speech_acts", []), key=lambda a: -float(a.get("confidence", 0.0))):
             acts.setdefault(str(item.get("act")), item)
         data["speech_acts"] = list(acts.values())[:3]
+        # 出来事: 発話行為と同じく、同じ種類は1件にまとめ、確信度の高い順に2件まで
+        situations: dict[str, dict[str, Any]] = {}
+        for item in sorted(data.get("situations", []), key=lambda s: -float(s.get("confidence", 0.0))):
+            situations.setdefault(str(item.get("kind")), item)
+        data["situations"] = list(situations.values())[:2]
         raw_matches = data.pop("rule_matches", [])
         estimate = EmotionEstimate.model_validate(data)
         # 範囲外の番号は捨てる(モデルの出力を、そのまま信用しない)
@@ -243,7 +248,7 @@ class AzureOpenAILLMClient:
             max_output_tokens=1500,
             store=False,
         )
-        data = json.loads(response.output_text)
+        data = _first_json(response.output_text)
         text = str(data.get("text", "")).strip()
         if not text:
             raise RuntimeError("感情フィルタの出力が空でした")
@@ -269,7 +274,7 @@ class AzureOpenAILLMClient:
             store=False,
         )
         meta = {"model_id": self._config.model_id(role), "prompt_version": version}  # type: ignore[arg-type]
-        return json.loads(response.output_text), meta
+        return _first_json(response.output_text), meta
 
     async def write_memories(self, lines: list[tuple[int, str, str]]) -> MemoryLlmResult:
         data, meta = await self._memory_call(
@@ -555,6 +560,35 @@ class AzureOpenAILLMClient:
         await self._client.close()
         if self._credential is not None:
             await self._credential.close()
+
+
+def _first_json(text: str) -> dict[str, Any]:
+    """構造化出力を読む。完全な JSON のあとに、同じ形の JSON がもう一度続いていたら、1つ目を使う。
+
+    gpt-6-luna が、同じ JSON を2回続けて出すことがある(2026-12-20。付録F.6)。間に数文字のごみが入ることもある(付録F.7)。
+    途中で切れた応答や、JSON のあとに別の文だけが続く応答は、これまでどおり失敗として扱う。
+    """
+    decoder = json.JSONDecoder()
+    text = text.strip()
+    first, end = decoder.raw_decode(text)
+    rest = text[end:].strip()
+    if rest and not _repeats(decoder, rest, first):
+        raise json.JSONDecodeError("JSON のあとに、別の内容が続いています", text, end)
+    return first
+
+
+def _repeats(decoder: json.JSONDecoder, rest: str, first: Any) -> bool:
+    """`rest` の中に、`first` と同じ項目を持つ、完全な JSON があるか。"""
+    start = rest.find("{")
+    while start >= 0:
+        try:
+            value, _ = decoder.raw_decode(rest, start)
+        except ValueError:
+            value = None
+        if isinstance(first, dict) and isinstance(value, dict) and value.keys() == first.keys():
+            return True
+        start = rest.find("{", start + 1)
+    return False
 
 
 def _clean_topics(topics: list[dict[str, Any]]) -> list[dict[str, Any]]:

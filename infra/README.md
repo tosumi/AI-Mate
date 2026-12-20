@@ -88,7 +88,9 @@ az deployment group create --resource-group $env:AZURE_RESOURCE_GROUP --paramete
 | 変数 | 値 |
 |---|---|
 | `POSTGRES_USER` | `AZURE_DEV_PRINCIPAL_NAME` と同じ(ローカルでは開発者として接続する) |
-| `AZURE_OPENAI_DEPLOYMENT_EMOTION` / `_PLANNER` / `_MEMORY_WRITE` | `gpt-5-4-mini` |
+| `AZURE_OPENAI_DEPLOYMENT_EMOTION` | `gpt-6-luna`(2026-12-19 に変更。本体仕様書 付録F.5) |
+| `AZURE_OPENAI_REASONING_EMOTION` | `none`(`gpt-6-luna` と組で設定する。`gpt-5-4-mini` に戻すときは `low`) |
+| `AZURE_OPENAI_DEPLOYMENT_PLANNER` / `_MEMORY_WRITE` | `gpt-5-4-mini` |
 | `AZURE_OPENAI_DEPLOYMENT_CONSOLIDATION` | `gpt-6-1-sol` |
 | `AZURE_OPENAI_DEPLOYMENT_DRAFT` / `_FILTER` | `gpt-6-2-sol`(2026-11-20 に選定。本体仕様書 §15.1 の M6-6) |
 | `AZURE_OPENAI_DEPLOYMENT_EMBEDDING` | `text-embedding-3-large` |

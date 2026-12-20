@@ -20,6 +20,8 @@
     risk_min / risk_max リスクのスコアの下限・上限
     acts_include        この発話行為を、すべて検出する(確信度 0.6 以上)
     acts_exclude        この発話行為を、検出しない(敵意の過検知の確認など)
+    situations_any      このどれかの出来事を検出する(確信度 0.6 以上。作り話・仮定は除く)
+    no_situation        true なら、出来事を1つも検出しない
 
 好みカタログの照合(好き嫌いシート。§7.1 の③)。ケースの `rules` に、ペルソナが選んだ項目の ID を書く:
     like_fire           「好き」として発火する(関連度・極性が下限以上。慣用句・人の属性・性的や暴力の文脈でない)
@@ -144,6 +146,13 @@ def check(result: EstimationResult, expect: dict[str, Any], rules: list[str] | N
     if "acts_exclude" in expect:
         checks["acts_exclude"] = not (set(expect["acts_exclude"]) & found)
 
+    # 出来事。作り話・仮定には反応しないので、検出に数えない
+    happened = {s.kind for s in estimate.situations if s.confidence >= ACT_MIN_CONFIDENCE and s.whose != "fiction"}
+    if "situations_any" in expect:
+        checks["situation"] = bool(set(expect["situations_any"]) & happened)
+    if expect.get("no_situation"):
+        checks["no_situation"] = not happened
+
     # 好みカタログの照合。エンジン(`state.appraisal`)と同じ条件で、発火するかを判定する
     details = {item: result.match_details.get(index) for index, item in enumerate(rules or [])}
 
@@ -203,6 +212,9 @@ async def run(estimator: EmotionEstimator, cases: list[Case]) -> list[CaseResult
                     "persona_confidence": round(estimate.persona_request.confidence, 2),
                     "crisis": is_crisis(estimation),
                     "risk": {k: round(v, 2) for k, v in estimate.risk.model_dump().items() if v > 0},
+                    "situations": [
+                        [s.kind, round(s.confidence, 2), round(s.intensity, 2), s.whose] for s in estimate.situations
+                    ],
                     "rule_hits": estimation.rules.hits,
                     "matches": {
                         case.rules[index]: [round(m.relevance, 2), round(m.polarity, 2), m.involvement]

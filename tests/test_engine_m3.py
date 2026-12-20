@@ -18,6 +18,7 @@ from mycompanion.engine.engine import (
     Engine,
     EngineError,
 )
+from mycompanion.engine.planner import STRATEGY_TEXT
 from mycompanion.engine.stores import SILENCE_PLACEHOLDER, InMemoryStores
 from mycompanion.llm.client import ContentFilterError, Persona
 from mycompanion.llm.mock import MockLLMClient
@@ -86,7 +87,7 @@ async def test_filter_on_returns_only_the_filtered_reply(env):
     assert turn.filter_mode == "on" and turn.reply_text == turn.filtered_text != turn.draft_text
     assert turn.plan_json["strategy"] == "listen"
     # フィルタには、方針とユーザーの感情の要約を渡す。下書きには、感情の情報を渡さない
-    assert "傾聴" in llm.last_filter_context.strategy and "悲しみ" in llm.last_filter_context.user_state
+    assert STRATEGY_TEXT["listen"] in llm.last_filter_context.strategy and "悲しみ" in llm.last_filter_context.user_state
     assert not hasattr(llm.last_draft_context, "user_state")
 
 
@@ -128,7 +129,7 @@ async def test_large_divergence_regenerates_once_with_the_plan_as_hint(env):
     llm.filter_divergence = "large"
     result = await _say(env, "今日は悲しいことがあった")
     assert llm.draft_calls == 2 and llm.filter_calls == 1  # 再生成は1回だけ
-    assert "傾聴" in llm.last_draft_context.hint
+    assert STRATEGY_TEXT["listen"] in llm.last_draft_context.hint
     assert result.output.actions[0].variant == "filtered"
     assert "filter_regenerated" in stores.turns[(USER_A, "char_1")][0].safety_flags
 

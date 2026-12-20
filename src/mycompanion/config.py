@@ -54,6 +54,8 @@ def _require(env: Mapping[str, str], names: list[str], component: str) -> dict[s
 # LLM の役割(§11.1)と、デプロイ名を持つ環境変数の対応
 LLM_ROLES = ("emotion", "planner", "memory_write", "draft", "filter", "consolidation", "embedding")
 LlmRole = Literal["emotion", "planner", "memory_write", "draft", "filter", "consolidation", "embedding"]
+# 感情推定の推論の量に指定できる値
+REASONING_EFFORTS = ("none", "low", "medium", "high")
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,9 @@ class AzureOpenAIConfig:
     deployments: Mapping[str, str]  # 役割 → デプロイ名(未設定の役割は含まない)
     # デプロイ名 → モデル名と版(例: gpt-6.2-sol:2026-11-17)。Bicep のデプロイの一覧から作る
     models: Mapping[str, str] = field(default_factory=dict)
+    # 感情推定の推論の量。適した値はモデルで違うので、デプロイ名と組で設定する
+    # (gpt-6-luna は none。low だと遅く、出力がガードレールに止められることがあった。§11.1、付録F.5)
+    emotion_effort: str = "low"
 
     def deployment(self, role: LlmRole) -> str:
         name = self.deployments.get(role)
@@ -93,10 +98,14 @@ class AzureOpenAIConfig:
             name = _get(env, f"AZURE_OPENAI_DEPLOYMENT_{role.upper()}")
             if name:
                 deployments[role] = name
+        effort = _get(env, "AZURE_OPENAI_REASONING_EMOTION") or "low"
+        if effort not in REASONING_EFFORTS:
+            raise ConfigError(f"AZURE_OPENAI_REASONING_EMOTION は {' / '.join(REASONING_EFFORTS)} のどれかにしてください")
         return cls(
             endpoint=values["AZURE_OPENAI_ENDPOINT"],
             deployments=deployments,
             models=parse_models(_get(env, "AZURE_OPENAI_MODELS") or ""),
+            emotion_effort=effort,
         )
 
 
@@ -331,6 +340,14 @@ class EngineSettings(BaseModel):
     event_saturation_reset_turns: int = Field(default=6, ge=1)  # この間発火しなければ、逓減の段数を戻す
     event_delta_max_per_turn: float = Field(default=0.25, ge=0.0, le=1.0)  # 1ターン・感情ごとの上限
     event_delta_max_per_session: float = Field(default=0.6, ge=0.0)  # 1セッション・感情ごとの累計の上限
+    # 出来事(話し手が話したこと)への反応(§7.1 の④、`persona-appraisal-review.md`)。既定は有効(2026-12-20 の読み比べで決定)
+    situation_rules_enabled: bool = True  # false なら、種類 situation のルールを評価せず、「にじむ」段階も使わない
+    situation_delta_max_per_turn: float = Field(default=0.5, ge=0.0, le=1.0)  # 1ターン・感情ごとの上限
+    situation_delta_max_per_session: float = Field(default=1.0, ge=0.0)  # 1セッション・感情ごとの累計の上限
+    situation_distant_factor: float = Field(default=0.5, ge=0.0, le=1.0)  # 話し手から遠い出来事(ニュースなど)の強さの倍率
+    # 不当な扱いへの怒り・嫌悪を、強い苦痛状態の相手にも「にじむ」まで出すか。false なら止める(2026-12-20 にユーザーが「出す」を採用)
+    situation_anger_in_distress: bool = True
+    expression_seep_ratio: float = Field(default=0.3, gt=0.0, le=1.0)  # 「にじむ」段階の下限(表出のしきい値 θ に対する比)
     session_gap_min_days_floor: int = Field(default=3, ge=1)  # 「久しぶり」の日数の下限(ペルソナで下げられない)
     negative_act_no_silence_turns: int = Field(default=1, ge=1)  # R9: 敵意を受けたターンから、無言にしないターン数
 

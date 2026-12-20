@@ -333,7 +333,7 @@ function EventsSection({ def, edit, choices }: SectionProps) {
       })}
       {rules.length < 30 && (
         <Select label="ルールを追加(きっかけを選ぶ)" value=""
-          options={[{ value: "", label: "(選んでください)" }, ...choices.event_triggers.map((t) => ({ value: t.name, label: t.label }))]}
+          options={[{ value: "", label: "(選んでください)" }, ...choices.event_triggers.filter((t) => t.kind !== "situation").map((t) => ({ value: t.name, label: t.label }))]}
           onChange={add} />
       )}
     </>

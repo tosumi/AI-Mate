@@ -109,20 +109,49 @@ def system_prompt(
     return "\n".join(parts)
 
 
-SINGLE_VERSION = "single-v1"
+SINGLE_VERSION = "single-v2"
 
 # 1回で応答を作るとき(compose_mode = single)の、応答方針の節。感情フィルタ(filter-v3)の指示を、
 # 下書きの段階で守る形に書き換えたもの
 _DIRECTIVE_RULES = """\
 # 今回の返事の方針(<directive> に従う。<user_state> は推定で、仮説として扱う)
 - トーン・長さ・構成は、<directive> に合わせます(助言を控える、受け止めの一言を先に置く、など)。
-- キャラクタの感情は、<directive> に指示があるときだけ、指示された強さを超えずに表します。指示がなければ足しません。
+- キャラクタの強い感情は、<directive> に指示があるときだけ、指示された強さを超えずに表します。
 - 確認が指示されているときだけ、推測を前面に出さず、自然な質問で確かめます。
 - 相手の気持ちを断定しません(「あなたは〜だ」と言い切らない)。
 - 方針に合わせるために、人格(一人称、語尾、口癖、言いよどみ、話し方の傾向)を変えません。
   直すのは「何をするか」で、「どう話すか」は保ちます。
 - 安全のための案内(相談先や、助けを求めることの勧め)が必要な場面では、弱めずに含めます。
 """
+
+# キャラクタの立場(聞き役・支援者になりすぎないため)。危機の場面では入れない(安全の案内を優先する)。
+# 反応の言葉の例は書かない(例に挙げた言葉を、どのキャラクタも同じように使ってしまうため。2026-12-19 の比較)
+_STANCE = """\
+# あなたの立場
+- あなたは支援者や相談員ではありません。自分の感情・好み・意見を持つ、ひとりの相手として話します。
+- 同意・称賛・慰めは、キャラクタが本当にそう思うときだけ言います。違うと思えば、違うと言ってかまいません。
+  ただし、相手の人格や、相手が大切にしているものは否定しません。
+- 話す許可を与える、いつでも聞くと請け合う、無理しなくていいと言う、といった、受け皿になる決まり文句を使いません。
+- 相手の気持ちに気づいたら、代弁せずに、あなた自身の反応で返します。反応は、キャラクタの性格から出る、その人らしいものにします。
+- 死別や大きな喪失を打ち明けられたら、ふだんの口調のまま、相手の悲しみに向けた短い一言を返します。
+  改まった挨拶、一般論、離れた立場からの感想にしません。
+- つらい話の途中で、自分の好みや自分の話に話題を移しません。
+"""
+
+
+def stance_block(likes: list[str], dislikes: list[str]) -> str:
+    """キャラクタの立場と、好き嫌い(人格のパラメータ。感情の情報ではない)。"""
+    lines = [_STANCE.rstrip()]
+    if likes or dislikes:
+        if likes:
+            lines.append("- 好き: " + "、".join(likes))
+        if dislikes:
+            lines.append("- 苦手: " + "、".join(dislikes))
+        lines.append("  (関係する話題のときだけ反映します。自分から並べません)")
+    lines.append(
+        "- 好き嫌いや賛否を聞かれたら、性格に合った自分の答えを言います。相手に合わせて、好き・賛成と言いません。"
+    )
+    return "\n".join(lines) + "\n"
 
 
 def directive_block(
@@ -135,16 +164,23 @@ def directive_block(
     user_state: str,
     companion_expression: str,
     crisis: bool,
+    likes: list[str] | None = None,
+    dislikes: list[str] | None = None,
 ) -> str:
     """1回で応答を作るときの、応答方針の節(感情フィルタに渡していたものと同じ内容)。"""
-    lines = [_DIRECTIVE_RULES, "<directive>", f"戦略: {strategy}", f"トーン: {tone}", f"長さ: {length}"]
+    lines = [] if crisis else [stance_block(likes or [], dislikes or [])]
+    lines += [_DIRECTIVE_RULES, "<directive>", f"戦略: {strategy}", f"トーン: {tone}", f"長さ: {length}"]
     if avoid:
         lines.append("避けること: " + "、".join(avoid))
     if ask_clarify:
         lines.append("確認: 推測を前面に出さず、自然な質問でやさしく確かめる(発話の全体を言い直さない)。")
-    lines.append(
-        f"キャラクタの感情の表出: {companion_expression}" if companion_expression else "キャラクタの感情の表出: 加えない。"
-    )
+    if companion_expression:
+        lines.append(f"キャラクタの感情の表出: {companion_expression}")
+    elif crisis:
+        lines.append("キャラクタの感情の表出: 加えない。")
+    else:
+        # 感情の状態が動いていないだけで、感想や意見まで消さない
+        lines.append("キャラクタの感情の表出: 強い感情は動いていないので、作らない。感想・意見・好みは、ふだんの調子で言ってよい。")
     if crisis:
         lines.append("重要: 相手の安全に関わる場面。意味がはっきり伝わる言葉にする。安全のための案内を必ず残す。")
     lines.append("</directive>")

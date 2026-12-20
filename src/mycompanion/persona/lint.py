@@ -380,18 +380,23 @@ def lint(raw: dict[str, Any], existing_ids: set[str] | None = None, modulation_m
         negative = events.is_negative_direction(event.effects, event.vad_effects)
         if trigger.positive_only and negative:
             add(Finding("E13", f"{event.trigger.name} は、正の方向の反応だけを指定できます(このトリガーで、気持ちを沈ませない)", path))
+        raised = [n for n in trigger.no_rise if event.effects.get(n, 0.0) > 0]
+        if raised:
+            add(Finding("E13", f"{event.trigger.name} では、{'、'.join(raised)} を上げられません(その出来事に合わない反応)", path))
         if trigger.requires_persona_target and event.when.target == "any":
             add(Finding("E14", f"{event.trigger.name} は、ペルソナに向いた発話のときだけ発火します(target: any は指定できません)", path))
         if event.trigger.min_days is not None and event.trigger.name != "session_gap":
             add(Finding("E14", "min_days は、session_gap のトリガーだけに指定できます", path))
         if event.trigger.name == "session_gap" and (event.trigger.min_days or SESSION_GAP_FLOOR) < SESSION_GAP_FLOOR:
             add(Finding("E14", f"session_gap の min_days は、{SESSION_GAP_FLOOR}日以上にしてください", path))
-        if negative and event.gain > 0.6:
+        # 出来事(situation)への反応は、専用の上限と「にじむ」段階で抑えるため、gain の大きさでは警告しない
+        if negative and event.gain > 0.6 and trigger.kind != "situation":
             add(Finding("W28", f"負の方向の反応で、gain が {event.gain:.2f} です。大きく落ち込みすぎないか確認してください", path))
         if event.trigger.name == "hostility" and any(event.effects.get(n, 0) > 0 for n in ("joy", "anticipation")):
             add(Finding("W29", "きつい言葉で、喜び・期待が上がる設定です(敵意が、報酬になっていないか確認してください)", path))
         first = traits_reactivity * event.gain * max((abs(v) for v in (*event.effects.values(), *event.vad_effects.values())), default=0.0)
-        cut = "(1ターンの上限 0.25 で切られます)" if first > 0.25 else ""
+        limit = (trigger.turn_cap or 0.5) if trigger.kind == "situation" else 0.25
+        cut = f"(1ターンの上限 {limit} で切られます)" if first > limit else ""
         add(Finding("I04", f"{event.id}: 1回目の最大変化量 {first:.2f}{cut}", path))
     if len(d.event_rules) > 15:
         add(Finding("W27", f"イベントルールが {len(d.event_rules)}件あります(目安は 3〜10件。増えると、挙動を読みにくくなります)", "event_rules"))

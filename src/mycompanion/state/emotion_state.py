@@ -232,6 +232,21 @@ def update_companion(
             state.vad[name] = _clip(state.vad[name] + change, -1.0, 1.0)
             evented[name] = change
 
+    # ④' 出来事への反応。同じ感情が同期でも同じ向きに動くときは、足さずに大きいほうを使う(共感の二重計上を防ぐ)
+    situated: dict[str, float] = {}
+    if events is not None:
+        for values, changes, low in (
+            (state.categories, events.situation_categories, 0.0),
+            (state.vad, events.situation_vad, -1.0),
+        ):
+            for name, change in changes.items():
+                shared = synced.get(name, 0.0)
+                if shared * change > 0:
+                    change = 0.0 if abs(shared) >= abs(change) else change - shared
+                if abs(change) > 1e-6:
+                    values[name] = _clip(values[name] + change, low, 1.0)
+                    situated[name] = round(change, 4)
+
     triggers = {
         "sync_weight": round(sync, 4),
         "recovery": recovery,
@@ -244,4 +259,6 @@ def update_companion(
         "event_effects": evented,
         "sync_skipped": list(skip_sync),
     }
+    if events is not None and events.situation_kinds:
+        triggers["situation_effects"] = situated  # 同期と重なった分を除いた、実際に足した量
     return CompanionUpdate(state=state.rounded(), triggers=triggers)

@@ -57,7 +57,7 @@ def test_designer_needs_sign_in(client):
 def test_choices_list_types_profiles_catalog_and_triggers(client):
     body = client.get("/v1/designer/choices", headers=AUTH).json()
     assert len(body["types"]) == 16 and {p["id"] for p in body["profiles"]} == {"kuchibeta", "kamoku", "hitonatsukoi", "oshaberi"}
-    assert len(body["likes_catalog"]["items"]) > 90 and len(body["event_triggers"]) == 8
+    assert len(body["likes_catalog"]["items"]) > 90 and len(body["event_triggers"]) == 16
     assert [a["id"] for a in body["axes"]] == ["i", "a", "e", "f"]
 
 

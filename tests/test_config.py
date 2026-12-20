@@ -38,6 +38,47 @@ def test_openai_deployment_missing_role():
         config.deployment("draft")
 
 
+@pytest.mark.parametrize(("value", "expected"), [(None, "low"), ("", "low"), ("none", "none"), ("low", "low")])
+def test_emotion_effort(value, expected):
+    env = {"AZURE_OPENAI_ENDPOINT": "https://x.example.invalid/"}
+    if value is not None:
+        env["AZURE_OPENAI_REASONING_EMOTION"] = value
+    assert AzureOpenAIConfig.from_env(env).emotion_effort == expected
+
+
+def test_emotion_effort_rejects_unknown_value():
+    env = {"AZURE_OPENAI_ENDPOINT": "https://x.example.invalid/", "AZURE_OPENAI_REASONING_EMOTION": "off"}
+    with pytest.raises(ConfigError, match="AZURE_OPENAI_REASONING_EMOTION"):
+        AzureOpenAIConfig.from_env(env)
+
+
+async def test_emotion_effort_is_sent_only_for_emotion():
+    # 感情推定の呼び出しに、設定した推論の量が渡ること。応答の生成は変わらないこと
+    from mycompanion.llm.azure_openai import AzureOpenAILLMClient
+    from mycompanion.llm.client import EmotionContext, Persona
+
+    sent = []
+
+    class Stop(Exception):
+        pass
+
+    class Responses:
+        async def create(self, **kwargs):
+            sent.append((kwargs["model"], kwargs["reasoning"]))
+            raise Stop
+
+    class Client:
+        responses = Responses()
+
+    config = AzureOpenAIConfig("https://x.example.invalid/", {"emotion": "emo", "draft": "dra"}, emotion_effort="none")
+    client = AzureOpenAILLMClient(config, EngineSettings(), client=Client())
+    with pytest.raises(Stop):
+        await client.estimate_emotion("こんにちは", EmotionContext())
+    with pytest.raises(Stop):
+        await client.draft(Persona("p", "名前", "", ""), [("user", "こんにちは")])
+    assert sent == [("emo", {"effort": "none"}), ("dra", {"effort": "low"})]
+
+
 def test_openai_model_id_uses_deployed_model():
     # 記録のモデル名は、デプロイ名に対応するモデル名と版(Bicep から渡す)。分からなければデプロイ名だけ
     config = AzureOpenAIConfig.from_env(
