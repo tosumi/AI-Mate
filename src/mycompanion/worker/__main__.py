@@ -37,6 +37,7 @@ from mycompanion.account.service import AccountOps
 from mycompanion.account.store import PgAccountStore
 from mycompanion.api.app import _web_origins as web_origins
 from mycompanion.db.cosmos import open_cosmos
+from mycompanion.db.line_store import PgLineLinkStore
 from mycompanion.db.memory_store import PgMemoryStore
 from mycompanion.db.postgres import Database
 from mycompanion.db.push_store import PgPushStore
@@ -46,6 +47,8 @@ from mycompanion.engine.engine import Engine
 from mycompanion.jobs.queue import ServiceBusJobQueue
 from mycompanion.jobs.runner import JobResult, JobRunner, merge_counts, plan_due
 from mycompanion.jobs.types import Job
+from mycompanion.line.link import RECORD_RETENTION
+from mycompanion.line.runtime import line_proactive
 from mycompanion.llm.azure_openai import AzureOpenAILLMClient
 from mycompanion.memory.service import MemoryManager
 from mycompanion.push.service import PushService, keyvault_loader, push_subject
@@ -73,6 +76,7 @@ async def open_context() -> AsyncIterator[Context]:
     llm = AzureOpenAILLMClient(cfg.AzureOpenAIConfig.from_env(), settings)
     # 外部テナントのアカウントの削除(設定がなければ None。削除は保留のまま残る。§15.1 の M6-3)
     directory = directory_from_env()
+    close_line = None
     try:
         stores = PgCosmosStores(database, cosmos, settings)
         memory_store = PgMemoryStore(database, settings)
@@ -102,12 +106,31 @@ async def open_context() -> AsyncIterator[Context]:
             else None
         )
 
+        # LINE での話しかけ(チャネル ID と Key Vault の設定があるときだけ。§15.1 の M12 の手順4)
+        channel_id = (os.environ.get("LINE_CHANNEL_ID") or "").strip()
+        line = None
+        if channel_id and vault_uri:
+            line, close_line = line_proactive(channel_id, vault_uri, database, stores, settings, tuple(web_origins()))
+
         async def proactive(user_id: uuid.UUID, persona_id: str, now: datetime) -> str:
             """自発発話を1組で判定し、条件を満たせば話しかけて、通知を送る(§15.1 の M8)。理由のコードを返す。"""
             consented = not (await account.status(user_id))["missing"]
             result = await engine.proactive_turn(user_id, persona_id, consented=consented, now=now)
-            if result.sent and push is not None:
-                persona = await stores.get_persona(persona_id)
+            if not result.sent:
+                return result.reason
+            persona = await stores.get_persona(persona_id)
+            if line is not None and persona is not None and result.text and result.session_id:
+                outcome = "failed"
+                try:
+                    outcome = await line.deliver(user_id, persona, result.text, result.session_id, result.turn_no, now)
+                except Exception as exc:  # noqa: BLE001 - LINE で送れなければ、通知にする
+                    logger.warning("LINE での話しかけに失敗しました: %s", type(exc).__name__)
+                logger.info("LINE での話しかけ: %s", outcome)
+                if outcome == "sent":  # LINE で読めるので、Web では新着として出さない(会話の履歴には出る)
+                    await engine.mark_proactive_seen(user_id, persona_id, result.session_id, now)
+                if outcome in ("sent", "unknown"):
+                    return result.reason  # 同じ話しかけを、LINE と通知の両方には出さない
+            if push is not None:
                 try:
                     # 通知の文面には、会話の内容を入れない(ペルソナ名と、メッセージがあることだけ)
                     counts = await push.notify(user_id, "FureAI ペルソナ", f"{persona.name if persona else 'ペルソナ'}からメッセージがあります")
@@ -117,7 +140,8 @@ async def open_context() -> AsyncIterator[Context]:
             return result.reason
 
         async def purge(now: datetime) -> int:
-            # 保持期間を過ぎた監査ログを消す(§13.4.5)
+            # 保持期間を過ぎた監査ログ(§13.4.5)と、LINE の連携の古いコード・失敗の記録(§13.4.3)を消す
+            await PgLineLinkStore(database).purge(now - RECORD_RETENTION)
             return await account.purge_audit_logs(now, settings.audit_log_retention_days)
 
         async def delete_identity(subject: str, now: datetime) -> bool:
@@ -134,6 +158,8 @@ async def open_context() -> AsyncIterator[Context]:
         )  # fmt: skip
         yield Context(settings, manager, memory_store, account, runner)
     finally:
+        if close_line is not None:
+            await close_line()
         if directory is not None:
             await directory.close()
         await llm.close()

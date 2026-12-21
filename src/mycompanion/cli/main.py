@@ -680,6 +680,59 @@ def account_delete(
     )
 
 
+@app.command("link-code")
+def link_code(
+    unlink: Annotated[bool, typer.Option("--unlink", help="LINE との連携を解除する")] = False,
+    push: Annotated[
+        bool | None, typer.Option("--push/--no-push", help="ペルソナからの話しかけを、LINE で受け取るか")
+    ] = None,
+    yes: Annotated[bool, typer.Option("--yes", help="確認の質問をせずに進める")] = False,
+    api_url: ApiUrlOption = None,
+) -> None:
+    """LINE との連携用のコードを発行する(1回だけ、短い時間だけ使える)。--unlink で解除する。"""
+    from datetime import datetime
+
+    config = _config(api_url)
+    if push is not None:
+        if _request(config, "PUT", "/v1/line/push", json={"enabled": push}) is None:
+            raise typer.Exit(1)
+        print("話しかけを、LINE で受け取ります(通知に本文が出ます)。" if push else "話しかけを、LINE では受け取りません。")
+        return
+    state = _request(config, "GET", "/v1/line/link")
+    if state is None:
+        raise typer.Exit(1)
+    if unlink:
+        if not state["linked"]:
+            print("LINE とは連携していません。")
+            return
+        if not yes and input("LINE との連携を解除しますか。会話と記憶は残ります [y/N] > ").strip().lower() != "y":
+            print("中止しました。")
+            raise typer.Exit(1)
+        if _request(config, "DELETE", "/v1/line/link") is None:
+            raise typer.Exit(1)
+        print("LINE との連携を解除しました。")
+        return
+    if state["linked"]:
+        print("LINE と連携しています。解除するには `companion link-code --unlink` を実行してください。")
+        return
+    if not state["enabled"]:
+        raise _fail("LINE との連携は、いまは使えません。")
+    print("LINE と連携する前に、確認してください。")
+    for item in state["notice"]["items"]:
+        print(f"- {item}")
+    if not yes and input("コードを発行しますか [y/N] > ").strip().lower() != "y":
+        print("中止しました。")
+        raise typer.Exit(1)
+    data = _request(config, "POST", "/v1/line/link/code", json={"notice_version": state["notice"]["version"]})
+    if data is None:
+        raise typer.Exit(1)
+    expires = datetime.fromisoformat(data["expires_at"]).astimezone()
+    print(f"コード: {data['code']}({expires:%H:%M} まで。1回だけ使えます)")
+    print(f"1. 公式アカウントを友だちに追加する: {data['add_friend_url']}")
+    print("2. トークに、このコードを送る")
+    print("3. LINE に出る確認のボタンを押す")
+
+
 memory_app = typer.Typer(help="記憶の整理(確認・再実行・検証用)", no_args_is_help=True)
 app.add_typer(memory_app, name="memory")
 PersonaOption = Annotated[str, typer.Option("--persona", help="ペルソナのID")]

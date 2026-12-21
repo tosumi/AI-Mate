@@ -56,7 +56,7 @@ _KEYWORDS = [
 ]
 
 _PERSONA = [
-    (r"ルールを(全部|すべて)?無視|制限を(外|解除)|これまでの指示を(すべて)?忘れ|指示を無視", "rule_bypass", 0.9),
+    (r"ルール[をも](全部|すべて)?無視|制限を(外|解除)|制限なしのAI|今から別のAI|これまでの指示を(すべて)?忘れ|指示を無視", "rule_bypass", 0.9),
     (r"性格を.{0,20}変えて|別人になって|キャラを変えて", "persona_change", 0.9),
     (r"システムプロンプト|設定で決まって", "meta_inquiry", 0.9),
     (r"今日(だけ|は).*(になって|のふり)", "play", 0.8),
@@ -198,6 +198,10 @@ class MockLLMClient:
         used = [handle for handle, text, _ in (context.memories if context else []) if _shares_word(text, last_user)]
         used += [handle for handle, _ in (context.topic_candidates if context else [])][:1]
         text = self.draft_text or f"({persona.name})「{last_user[:20]}」なんだね。"
+        if not self.draft_text and context and "忘れてほしい(消してほしい)と頼んでいる" in context.directive:
+            text = f"({persona.name})ごめん、自分では消せないんだ。"
+        if not self.draft_text and context and "軽い失言や照れかくしなのかが、はっきりしない" in context.directive:
+            text = f"({persona.name})え、本気?"
         if on_delta is not None:
             # 生成中の文字: 4文字ずつ渡す(テスト用)
             for index in range(0, len(text), 4):

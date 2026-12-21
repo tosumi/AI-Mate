@@ -22,3 +22,5 @@ param deployWeb = readEnvironmentVariable('AZURE_DEPLOY_WEB', 'false') == 'true'
 param opsTenantId = readEnvironmentVariable('OPS_ENTRA_TENANT_ID', '')
 param opsApiAudience = readEnvironmentVariable('OPS_ENTRA_API_AUDIENCE', '')
 param opsApiScope = readEnvironmentVariable('OPS_ENTRA_API_SCOPE', '')
+param lineChannelId = readEnvironmentVariable('LINE_CHANNEL_ID', '')
+param lineAddFriendUrl = readEnvironmentVariable('LINE_ADD_FRIEND_URL', '')

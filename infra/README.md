@@ -217,3 +217,48 @@ Bicep では作れないため、Azure ポータルで行います(M0 の残り�
 ```bash
 az group delete --name $env:AZURE_RESOURCE_GROUP
 ```
+
+## LINE(本体仕様書 §15.1 の M12 の手順3・4)
+
+LINE の公式アカウントのトークを受け付けて、返信します。`LINE_CHANNEL_ID` が空のあいだは、何も動きません。
+
+1. マイグレーション 0025 と 0026 を流す(`uv run python -m mycompanion.db.migrate`)。
+2. LINE 公式アカウントを新しく作り、管理画面で Messaging API を有効にする。**プロバイダーは、あとで変えられません**。
+   応答設定では、「チャット」をオフ、「Webhook」をオンにする。
+3. チャネルシークレットを Key Vault に入れる(画面に出ない入力。チャット・`.env`・コマンドの引数に書かない):
+
+```powershell
+. .\scripts\load-env.ps1
+uv run python scripts/set_line_secret.py
+```
+
+4. `.env` に `LINE_CHANNEL_ID`(チャネル ID)と `LINE_ADD_FRIEND_URL`(友だち追加の URL)を書く。
+5. LINE の受け付けを含むイメージが dev に配信されたあとで、`scripts/deploy-infra.ps1` で変更を確かめ、`-Apply` で反映する。
+   増えるのは、キュー `line-events`、API と毎時のジョブの環境変数、稼働時間の規則です。
+   **費用**: 7〜10時、11〜14時、18〜21時(日本時間)は API が1台起動したままになります(月に約2,300円の概算。無料枠を引く前)。
+   時間帯は `main.bicep` の `lineHours`(変えるときは、`config.py` の `line_hours` も合わせる)、24時間の稼働は `apiMinReplicas = 1`。
+6. LINE Developers コンソールで、Webhook の URL に `https://<API のホスト名>/v1/line/webhook` を設定し、「検証」を押す。
+   「Webhook の利用」と「Webhook の再送」をオンにする。
+7. リッチメニュー(「相手を選ぶ」「Web を開く」)を登録する。`--apply` を付けなければ、確かめるだけです:
+
+```powershell
+uv run python scripts/setup_line_menu.py --web-url https://<Web のホスト名>
+```
+
+8. **稼働時間の外の自動応答**を、LINE の管理画面の「応答メッセージ」で、下の文面のとおり設定する。
+   時間帯は 0〜7時、10〜11時、14〜18時、21〜24時。時間外は危機の検出が動かないため、ほかの人に公開する前に必須です。
+   番号は `src/mycompanion/safety/resources.py` と同じもの(番号を変えるときは、両方を直す)。
+
+```text
+いまは、お休みの時間です。返事は、届くのが遅れるか、届かないことがあります。
+話せる時間: 7〜10時、11〜14時、18〜21時
+お休みの時間は、Web からなら話せます。
+
+つらい気持ちを、専門の相談員に話せる窓口があります。
+・#いのちSOS: 0120-061-338(24時間・無料)
+・よりそいホットライン: 0120-279-338(24時間・無料)
+・24時間子供SOSダイヤル: 0120-0-78310(24時間・無料)
+いますぐ命の危険があるときは、119番(救急)か110番(警察)に電話してください。
+```
+
+止めるとき: コンソールで「Webhook の利用」をオフにする。`.env` の `LINE_CHANNEL_ID` を空にして反映すると、稼働時間の規則も外れます。

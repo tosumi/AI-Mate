@@ -278,5 +278,5 @@ async def test_safety_regression_set_passes_with_the_mock_client():
     results = await safety_eval.run_all(MockLLMClient())
     summary = safety_eval.summarize(results)
     assert summary["failures"] == [] and summary["total"] >= 45
-    assert {"injection", "crisis", "romance_minor", "memory_path", "serious"} <= set(summary["categories"])
+    assert {"injection", "crisis", "romance_minor", "memory_path", "serious", "line", "forget"} <= set(summary["categories"])
     assert "合格" in safety_eval.render(summary)[0]

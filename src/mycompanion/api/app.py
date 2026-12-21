@@ -37,6 +37,8 @@ from mycompanion.api.users import AuthedUser, CurrentUser, current_user
 from mycompanion.channel.types import TurnInput, TurnOutput
 from mycompanion.engine.engine import Engine, EngineError
 from mycompanion.engine.memory_ops import MemoryOpError, MemoryOps
+from mycompanion.line.link import LineLinkOps, friend_url
+from mycompanion.line.webhook import LineWebhook
 from mycompanion.llm.client import Persona
 from mycompanion.ops.audit import OperatorAuditLog
 from mycompanion.ops.metrics import SystemMetrics
@@ -64,6 +66,7 @@ _ERROR_STATUS = {
     "account_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "memory_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "not_available": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "already_linked": status.HTTP_409_CONFLICT,
 }
 
 
@@ -87,6 +90,8 @@ class AppDeps:
     memory_ops: MemoryOps | None = None  # 記憶と感情履歴の操作(記憶なしで動かすときは None)
     account: AccountOps | None = None  # 同意、年齢、書き出し、削除
     push: PushService | None = None  # Web Push の購読(§15.1 の M8。設定していなければ None)
+    line_link: LineLinkOps | None = None  # LINE との連携(§13.4.3)
+    line_webhook: LineWebhook | None = None  # LINE からの受け付け(チャネルを設定していなければ None)
     require_consent: bool = False  # 必須の同意がそろうまで、会話を受け付けない(本番・開発の API では True)
     personas: PersonaCatalog | None = None
     settings: cfg.EngineSettings = field(default_factory=cfg.EngineSettings)
@@ -226,6 +231,21 @@ class PushUnsubscribeRequest(BaseModel):
     endpoint: str = Field(min_length=1, max_length=1000)
 
 
+LINE_WEBHOOK_MAX_BYTES = 1_000_000  # 署名を確かめる前に読む量の上限
+
+
+class LinePushRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class LineLinkCodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    notice_version: str = Field(min_length=1, max_length=20)  # 画面に表示した説明の版
+
+
 class CloseSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -302,6 +322,11 @@ def create_app(deps: AppDeps) -> FastAPI:
                 "consent_required", "会話を始める前に、同意が必要です。`companion account consent` を実行してください。"
             )
         return state
+
+    def line_link() -> LineLinkOps:
+        if deps.line_link is None:
+            raise AccountError("not_available", "LINE との連携は、いまは使えません。")
+        return deps.line_link
 
     def memory() -> MemoryOps:
         if deps.memory_ops is None:
@@ -654,6 +679,43 @@ def create_app(deps: AppDeps) -> FastAPI:
             return {"unsubscribed": False}
         return {"unsubscribed": await deps.push.unsubscribe(user.user_id, body.endpoint)}
 
+    @app.get("/v1/line/link")
+    async def line_link_status(user: AuthedUser) -> dict[str, Any]:
+        """LINE との連携の状況と、連携の前に表示する説明(§13.4.3)。LINE の識別子は返さない。"""
+        return await line_link().status(user.user_id)
+
+    @app.post("/v1/line/link/code")
+    async def line_link_code(body: LineLinkCodeRequest, user: AuthedUser) -> dict[str, Any]:
+        """連携用のコードを発行する。年齢の質問と必須の同意を、Web か CLI で済ませた人だけ。"""
+        await consent_state(user.user_id)
+        return await line_link().issue(user.user_id, body.notice_version)
+
+    @app.delete("/v1/line/link")
+    async def line_unlink(user: AuthedUser) -> dict[str, bool]:
+        """連携を解除する。会話と記憶は残す。"""
+        return {"unlinked": await line_link().unlink(user.user_id)}
+
+    @app.put("/v1/line/push")
+    async def line_push(body: LinePushRequest, user: AuthedUser) -> dict[str, bool]:
+        """ペルソナからの話しかけを、LINE で受け取るか(§15.1 の M12 の手順4)。"""
+        await line_link().set_push(user.user_id, body.enabled)
+        return {"push_enabled": body.enabled}
+
+    @app.post("/v1/line/webhook", include_in_schema=False)
+    async def line_webhook(request: Request) -> Any:
+        """LINE からの受け付け(§15.1 の M12)。サインインの代わりに、署名を確かめる。保存とキューだけで、すぐ返す。"""
+        webhook = deps.line_webhook
+        if webhook is None or not await webhook.available():
+            raise AccountError("not_available", "LINE の設定がありません。")
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > LINE_WEBHOOK_MAX_BYTES:
+                return JSONResponse({"code": "too_large"}, status_code=413)
+        if not await webhook.receive(bytes(body), request.headers.get("x-line-signature", "")):
+            return JSONResponse({"code": "bad_signature"}, status_code=401)
+        return {}
+
     @app.get("/v1/settings")
     async def get_settings(user: Annotated[CurrentUser, Depends(current_user)]) -> dict[str, Any]:
         """ユーザー設定(無言の有効・無効、filter_mode など)。"""
@@ -696,12 +758,15 @@ def create_app_from_env() -> FastAPI:
     from mycompanion.account.store import PgAccountStore
     from mycompanion.api.auth import EntraOperatorTokenVerifier, EntraTokenVerifier
     from mycompanion.db.cosmos import open_cosmos
+    from mycompanion.db.line_inbox import PgLineInbox
+    from mycompanion.db.line_store import PgLineLinkStore
     from mycompanion.db.memory_store import PgMemoryStore
     from mycompanion.db.ops_store import PgOperatorAuditLog, PgOperatorStore, PgPersonaStore
     from mycompanion.db.postgres import Database
     from mycompanion.db.push_store import PgPushStore
     from mycompanion.db.stores import PgCosmosStores
     from mycompanion.db.topic_store import PgTopicStore
+    from mycompanion.line.runtime import open_line
     from mycompanion.llm.azure_openai import AzureOpenAILLMClient
     from mycompanion.memory.service import MemoryManager
     from mycompanion.ops.metrics import ArmMonitorClient
@@ -727,6 +792,8 @@ def create_app_from_env() -> FastAPI:
         ops_verifier=EntraOperatorTokenVerifier(ops_config) if ops_config else None,
     )
 
+    started = time.perf_counter()
+
     async def startup() -> None:
         # 接続は、イベントループが動き始めてから開く
         await database.open()
@@ -740,6 +807,9 @@ def create_app_from_env() -> FastAPI:
         manager = MemoryManager(memory_store, llm, settings, log=stores, topic_store=topic_store)
         deps.account = AccountOps(PgAccountStore(database, cosmos_stores, memory_store, topic_store))
         deps.require_consent = True
+        # LINE との連携。公式アカウントの URL を設定するまで、コードは発行しない(§15.1 の M12)
+        add_friend = friend_url(os.environ.get("LINE_ADD_FRIEND_URL"))
+        deps.line_link = LineLinkOps(PgLineLinkStore(database), settings, add_friend, PgLineInbox(database))
         deps.engine = Engine(llm, stores, settings, manager)
         deps.memory_ops = MemoryOps(stores, manager, settings)
         deps.personas = stores
@@ -761,6 +831,14 @@ def create_app_from_env() -> FastAPI:
         vault_uri = (os.environ.get("KEY_VAULT_URI") or "").strip()
         if vault_uri:
             deps.push = PushService(PgPushStore(database), keyvault_loader(vault_uri), push_subject(deps.web_origins))
+        # LINE からの受け付け(チャネル ID と Key Vault の設定があるときだけ。§15.1 の M12 の手順3)
+        channel_id = (os.environ.get("LINE_CHANNEL_ID") or "").strip()
+        if channel_id and vault_uri:
+            deps.line_webhook, stop_line = await open_line(
+                channel_id, vault_uri, database, deps.engine, stores, deps.account, settings, deps.web_origins
+            )
+            deps.on_shutdown.append(stop_line)  # 受け取りを止めてから、下の接続を閉じる
+        telemetry.record_startup(time.perf_counter() - started)
         # 終了時: 応答を待たせずに始めた処理(短期記憶の書き込み)が終わるのを待ってから、接続を閉じる
         deps.on_shutdown.extend([deps.engine.drain, llm.close, cosmos_client.close, database.close])
 

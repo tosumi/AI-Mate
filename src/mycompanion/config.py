@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
@@ -419,8 +420,18 @@ class EngineSettings(BaseModel):
     # 認証・入力の制限(§13.4)
     access_token_ttl_minutes: int = Field(default=30, ge=1)
     link_code_ttl_minutes: int = Field(default=10, ge=1)
-    link_code_max_attempts: int = Field(default=5, ge=1)
+    link_code_max_attempts: int = Field(default=5, ge=1)  # LINE のアカウントごとの、1時間の失敗の上限
     link_code_issue_limit_per_hour: int = Field(default=5, ge=1)
+    line_reply_deadline_seconds: int = Field(default=45, ge=1, le=55)  # 過ぎたら、返信ではなくプッシュ(トークンは1分)
+    line_batch_wait_seconds: float = Field(default=2.5, ge=0.0)  # 連投をまとめるため、最後の発話から待つ時間
+    line_batch_max_seconds: float = Field(default=8.0, ge=0.0)  # 同、最初の発話から待つ上限
+    line_pause_max_seconds: float = Field(default=20.0, ge=0.0, le=40.0)  # 性格による間の上限(生成の時間を含む)
+    line_push_monthly_limit: int = Field(default=200, ge=0)  # 月のプッシュの数(料金プランの上限)
+    line_push_reserve: int = Field(default=20, ge=0)  # そのうち、話しかけに使わない予備
+    line_proactive_max_per_day: int = Field(default=1, ge=0)  # LINE での話しかけ(全ペルソナの合計)
+    line_proactive_quiet_minutes: int = Field(default=30, ge=0)  # LINE での直前の会話からあける時間
+    line_proactive_min_left_minutes: int = Field(default=30, ge=0)  # 稼働時間の終わりまで、これより短ければ話しかけない
+    line_hours: str = "07:00-10:00,11:00-14:00,18:00-21:00"  # 稼働時間(日本時間)。infra/main.bicep の lineHours と合わせる
     max_input_chars: int = Field(default=2000, ge=1)
     rate_limit_turns_per_minute: int = Field(default=10, ge=1)
     rate_limit_turns_per_day: int = Field(default=300, ge=1)
@@ -501,4 +512,6 @@ class EngineSettings(BaseModel):
             ok = len(parts) == 2 and all(p.isdigit() for p in parts) and int(parts[0]) < 24 and int(parts[1]) < 60
             if not ok:
                 raise ValueError(f"{name} は HH:MM の形式で指定してください")
+        if not re.fullmatch(r"(\d{2}:\d{2}-\d{2}:\d{2})(,\d{2}:\d{2}-\d{2}:\d{2})*", self.line_hours):
+            raise ValueError("line_hours は HH:MM-HH:MM をコンマで区切って指定してください")
         return self

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
@@ -24,6 +25,10 @@ from mycompanion.jobs.types import Job, JobFormatError
 logger = logging.getLogger(__name__)
 
 QUEUE_NAME = "jobs"
+LINE_QUEUE_NAME = "line-events"  # LINE の発話(整理のうしろで待たせないため、分ける。§15.1 の M12)
+# 送信の接続を使い回す時間。使われない接続は Service Bus の側から切られ(10分)、切れた接続で送ると、
+# 再試行の待ちが入って遅くなる。その前に新しくする
+SENDER_MAX_AGE_SECONDS = 300.0
 Handler = Callable[[Job, datetime], Awaitable[JobResult]]
 
 
@@ -69,6 +74,35 @@ class InMemoryJobQueue:
         return None
 
 
+class InlineJobQueue:
+    """キューを使わず、同じプロセスの中で、すぐに処理する(ローカルの開発用)。セッションごとに順に処理する。"""
+
+    def __init__(self, handler: Handler) -> None:
+        self._handler = handler
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    async def send(self, jobs: Iterable[Job]) -> int:
+        sent = 0
+        for job in jobs:
+            task = asyncio.create_task(self._run(job))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            sent += 1
+        return sent
+
+    async def _run(self, job: Job) -> None:
+        async with self._locks.setdefault(job.queue_session, asyncio.Lock()):
+            await self._handler(job, datetime.now(UTC))
+
+    async def close(self) -> None:
+        """処理中のものが終わるのを待つ。"""
+        while self._tasks:
+            waiting = list(self._tasks)
+            await asyncio.gather(*waiting, return_exceptions=True)
+            self._tasks.difference_update(waiting)  # 完了済みだけが残ると、gather は譲らずに戻る(空回りを防ぐ)
+
+
 class ServiceBusJobQueue:
     """Azure Service Bus のキュー。`credential` は azure.identity.aio の資格情報。"""
 
@@ -80,6 +114,10 @@ class ServiceBusJobQueue:
         self._client = ServiceBusClient(fully_qualified_namespace=namespace, credential=credential)
         self._queue = queue_name
         self._credential = credential if owns_credential else None
+        self._sender: Any = None
+        self._sender_opened = 0.0
+        self._send_lock = asyncio.Lock()  # 1つの接続で、同時には送らない
+        self._closing: set[asyncio.Task[None]] = set()
 
     async def send(self, jobs: Iterable[Job]) -> int:
         from azure.servicebus import ServiceBusMessage
@@ -90,17 +128,48 @@ class ServiceBusJobQueue:
         ]
         if not messages:
             return 0
-        async with self._client.get_queue_sender(self._queue) as sender:
-            batch = await sender.create_message_batch()
-            for message in messages:
-                try:
-                    batch.add_message(message)
-                except ValueError:  # バッチが一杯になったら送って、次のバッチへ
-                    await sender.send_messages(batch)
-                    batch = await sender.create_message_batch()
-                    batch.add_message(message)
-            await sender.send_messages(batch)
+        async with self._send_lock:
+            sender = await self._open_sender()
+            try:
+                batch = await sender.create_message_batch()
+                for message in messages:
+                    try:
+                        batch.add_message(message)
+                    except ValueError:  # バッチが一杯になったら送って、次のバッチへ
+                        await sender.send_messages(batch)
+                        batch = await sender.create_message_batch()
+                        batch.add_message(message)
+                await sender.send_messages(batch)
+            except BaseException:  # 取り消しも含む。途中で止まった接続は、次に使わない
+                self._retire_sender()
+                raise
         return len(messages)
+
+    async def _open_sender(self) -> Any:
+        """送信の接続。開閉に1秒ほどかかるので使い回す(LINE の受け付けは、2秒以内に応答する決まり)。"""
+        if self._sender is not None and time.monotonic() - self._sender_opened >= SENDER_MAX_AGE_SECONDS:
+            self._retire_sender()
+        if self._sender is None:
+            sender = self._client.get_queue_sender(self._queue)
+            await sender.__aenter__()
+            self._sender, self._sender_opened = sender, time.monotonic()
+        return self._sender
+
+    def _retire_sender(self) -> None:
+        """いまの接続をやめる。閉じるのに時間がかかるので、送信を待たせずに裏で閉じる。"""
+        sender, self._sender = self._sender, None
+        if sender is None:
+            return
+
+        async def close() -> None:
+            try:
+                await sender.close()
+            except Exception as exc:  # noqa: BLE001 - 種類だけをログに出す
+                logger.warning("キューの送信の接続を閉じられませんでした: %s", type(exc).__name__)
+
+        task = asyncio.create_task(close())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
 
     async def serve_one_session(
         self, handler: Handler, idle_seconds: float = 30.0, session_id: str | None = None
@@ -150,14 +219,16 @@ class ServiceBusJobQueue:
 
         return sum(await asyncio.gather(*(loop() for _ in range(concurrency))))
 
-    async def serve(self, handler: Handler, concurrency: int = 4, stop: asyncio.Event | None = None) -> None:
+    async def serve(
+        self, handler: Handler, concurrency: int = 4, stop: asyncio.Event | None = None, idle_seconds: float = 30.0
+    ) -> None:
         """`concurrency` 個のセッションを並行して処理し続ける。"""
         stop = stop or asyncio.Event()
 
         async def loop() -> None:
             while not stop.is_set():
                 try:
-                    await self.serve_one_session(handler)
+                    await self.serve_one_session(handler, idle_seconds=idle_seconds)
                 except Exception as exc:  # noqa: BLE001 - 種類だけをログに出して続ける
                     logger.warning("キューの受信で失敗しました: %s", type(exc).__name__)
                     await asyncio.sleep(5)
@@ -165,6 +236,9 @@ class ServiceBusJobQueue:
         await asyncio.gather(*(loop() for _ in range(concurrency)))
 
     async def close(self) -> None:
+        async with self._send_lock:  # 送信中のものが終わるのを待つ
+            self._retire_sender()
+        await asyncio.gather(*self._closing)
         await self._client.close()
         if self._credential is not None:
             await self._credential.close()

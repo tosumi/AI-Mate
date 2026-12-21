@@ -82,6 +82,7 @@ class Persona:
     adaptation: dict[str, Any] = field(default_factory=dict)  # adaptability / adjustable / fixed(§8.8)
     preferences: list[dict[str, Any]] = field(default_factory=list)  # 話題ごとの嗜好(§9.10)
     event_rules: list[dict[str, Any]] = field(default_factory=list)  # 出来事への反応(§7.1 の④)
+    liked: dict[str, str] = field(default_factory=dict)  # 好き嫌いシートの「好き」(区分 → 項目の ID。LINE のアイコン用)
 
 
 @dataclass(frozen=True)

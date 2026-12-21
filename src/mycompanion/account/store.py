@@ -12,8 +12,10 @@ from datetime import datetime
 from typing import Any
 
 from mycompanion.db.cosmos import SCOPE_FIELD, CosmosStores
+from mycompanion.db.line_store import PgLineLinkStore
 from mycompanion.db.postgres import Database, Scope
 from mycompanion.engine.stores import InMemoryStores, UserContext
+from mycompanion.line.link import InMemoryLineLinkStore
 from mycompanion.memory import okf
 from mycompanion.memory.store import InMemoryMemoryStore, MemoryStore
 from mycompanion.memory.topic_store import InMemoryTopicStore, TopicStore
@@ -79,8 +81,13 @@ def snapshot_row(row: dict[str, Any]) -> dict[str, Any]:
 
 class InMemoryAccountStore:
     def __init__(
-        self, stores: InMemoryStores, memory: InMemoryMemoryStore, topics: InMemoryTopicStore | None = None
+        self,
+        stores: InMemoryStores,
+        memory: InMemoryMemoryStore,
+        topics: InMemoryTopicStore | None = None,
+        line_links: InMemoryLineLinkStore | None = None,
     ) -> None:
+        self._line_links = line_links or InMemoryLineLinkStore()
         self._stores = stores
         self._memory = memory
         self._topics = topics
@@ -169,6 +176,7 @@ class InMemoryAccountStore:
             "settings": {"silence_enabled": context.silence_enabled, "filter_mode": context.filter_mode,
                          "is_under_18": context.is_under_18},
             "consents": list(self.granted.get(user_id, [])),
+            "line_link": await self._line_links.link(user_id),
             "personas": personas,
         }
 
@@ -204,6 +212,7 @@ class InMemoryAccountStore:
                 entry["target_user_id"] = alias
         user_id_for_audit = alias
         self.granted.pop(user_id, None)
+        self._line_links.delete_user(user_id)
         # サインインの情報の削除は、ワーカーが行う(保留中として記録する)
         self.pending_identity += self.identity_subjects.pop(user_id, [])
         self.audit.append({"action": "account_deleted", "target_user_id": user_id_for_audit, "ts": now})
@@ -401,6 +410,7 @@ class PgAccountStore:
         return {
             "settings": dict(zip(keys, settings, strict=True)) if settings else {},
             "consents": await self.consents(user_id),
+            "line_link": await PgLineLinkStore(self._db).link(user_id),
             "personas": personas,
         }
 

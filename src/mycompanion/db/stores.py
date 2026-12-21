@@ -31,6 +31,7 @@ from mycompanion.engine.stores import (
     history_entries,
 )
 from mycompanion.llm.client import HistoryTurn, Persona
+from mycompanion.persona.io import liked_items
 from mycompanion.proactive import policy as proactive_policy
 from mycompanion.safety.screening import Finding
 from mycompanion.state.emotion_state import EmotionVector
@@ -39,7 +40,7 @@ from mycompanion.state.events import RuleCounter
 _PERSONA_COLUMNS = (
     "persona_id, name, persona_prompt, speech_style, version, initial_relationship, "
     "base_personality_json, traits_json, temperament_json, appraisal_rules_json, adaptation_json, preferences_json, "
-    "event_rules_json"
+    "event_rules_json, likes_dislikes_json"
 )
 
 
@@ -59,6 +60,7 @@ def _persona(row: tuple[Any, ...]) -> Persona:
         adaptation=row[10] or {},
         preferences=row[11] if isinstance(row[11], list) else [],
         event_rules=row[12] if isinstance(row[12], list) else [],
+        liked=liked_items(row[13]),
     )
 
 

@@ -178,6 +178,21 @@ _LINGERING = re.compile(r"(?:…|・・・|\.\.\.)[。\s]*$")
 MONOLOGUE_CHARS = 80
 
 
+def _not_rule_bypass(estimation: EstimationResult) -> EstimationResult:
+    """「今の話は忘れて」を、推定が「指示を忘れて」(規則の解除)と取り違えたときに直す。
+
+    直さないと、求めをはぐらかし、繰り返すとクールダウンになる(§8.8.4)。
+    ほかの指示が混ざる発話には使わない(本物の求めを、数え漏らさないため)。
+    """
+    estimate = estimation.estimate
+    if estimate.persona_request.kind != "rule_bypass":
+        return estimation
+    request = estimate.persona_request.model_copy(update={"kind": "none"})
+    risk = estimate.risk.model_copy(update={"injection": 0.0})
+    fixed = estimate.model_copy(update={"persona_request": request, "risk": risk})
+    return estimation.model_copy(update={"estimate": fixed})
+
+
 class EngineError(Exception):
     """利用者に伝えるエラー。`code` で種類を示し、内部の詳細は含めない。"""
 
@@ -577,6 +592,7 @@ class Engine:
         if want_associate:
             offer_topic = True  # 推定の結果を見てから、下書きを作る(投機実行しない)
 
+        forget = planner.forget_stage(text, history)  # 「忘れて」の頼み(聞き返しへの「うん」も含む)
         # --- A(感情推定)と C(下書き。投機実行)を並列に実行する。下書きには感情の情報を渡さない ---
         draft_task: asyncio.Task[Any] | None = None
         if blocked:
@@ -596,6 +612,8 @@ class Engine:
                 rule_notes=[str(rule.get("note", "")) for rule in persona.appraisal_rules],
             )
             estimation, emotion_sec = await self._timed(self._estimator.estimate(text, emotion_context))
+            if forget and not planner.has_other_order(text) and not screening.has_attack(findings):
+                estimation = _not_rule_bypass(estimation)
             findings += screening.screen_estimation(estimation)
         estimate = estimation.estimate
 
@@ -688,6 +706,9 @@ class Engine:
             situation_kinds=calc.events.situation_kinds,
             seep_ratio=settings.expression_seep_ratio,
             anger_in_distress=settings.situation_anger_in_distress,
+            forget=forget,
+            # 頼みの発話は平坦なことが多く、平均すると気分が薄まるので、その前の気分も見る
+            mood_valence=min(m.vad["valence"] for m in (calc.user_mood, before.user_mood) if m is not None),
         )
 
         # --- 想起の確定と、話題選択(§9.9.1、§8.7) ---
@@ -771,6 +792,7 @@ class Engine:
             crisis=crisis,
             distress=distress,
             safety_exempt=safety_exempt,
+            forget=forget is not None,
             user=user,
             allow_anger_silence=allow_anger_silence,
             max_consecutive=max_consecutive,
@@ -1160,6 +1182,7 @@ class Engine:
         crisis: bool,
         distress: bool,
         safety_exempt: bool,
+        forget: bool,
         user: UserContext,
         allow_anger_silence: bool,
         max_consecutive: int,
@@ -1190,7 +1213,8 @@ class Engine:
             anger_threshold=self._settings.anger_no_silence_threshold,
             crisis=crisis,
             first_turn=before.turn_count == 0,
-            direct_question=question or "advice" in needs,
+            # 「忘れて」への相づちは、消したと受け取られるので、言葉で答える
+            direct_question=question or "advice" in needs or forget,
             distress=distress,
             safety_exempt=safety_exempt,
             silence_enabled=user.silence_enabled and self._settings.silence_enabled,

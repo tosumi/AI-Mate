@@ -26,6 +26,8 @@ export type Recorded = {
   calls: string[]; settings: unknown[]; revoked: string[]; deleted: number; seen: unknown[];
   // 画面を開いたあとに、ペルソナが話しかける(サーバーの未表示のメッセージに加える)
   addProactive: (message: ProactiveFixture) => void;
+  // LINE 側で、コードの確認のボタンが押された
+  linkLine: () => void;
 };
 
 /** ペルソナから話しかけたメッセージ(まだ表示していないもの)。 */
@@ -41,6 +43,7 @@ export async function mockApi(
     consented?: boolean;
     proactive?: ProactiveFixture[];
     push?: boolean;
+    line?: boolean; // LINE の公式アカウントが用意されている
     // いまの会話の続き(ペルソナ → ターン)。画面を開き直したときに読み直す
     conversation?: Record<string, { session_id: string | null; turns: { session_id?: string; turn_no: number; user_input: string; reply_text: string | null; response_mode: string }[] }>;
   } = {},
@@ -48,7 +51,10 @@ export async function mockApi(
   const recorded: Recorded = {
     consents: [], age: [], ratings: [], reports: [], turns: [], calls: [], settings: [], revoked: [], deleted: 0, seen: [],
     addProactive: (message) => proactive.push(message),
+    linkLine: () => { lineLinked = true; },
   };
+  let lineLinked = false;
+  let linePush = false;
   let proactive = [...(opts.proactive ?? [])];
   const memories = [
     { id: "m1", tier: "long", kind: "semantic", summary: "ユーザーはトモと呼ばれたい", pinned: true, core: "user_name", muted: false, source_day: null, period: null },
@@ -113,6 +119,28 @@ export async function mockApi(
     if (path === "/v1/push/config") {
       // 通知が使えるときの公開鍵(テスト用の固定値。実在の鍵ではない)
       return reply(json(opts.push ? { enabled: true, public_key: "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } : { enabled: false, public_key: null }));
+    }
+    if (path === "/v1/line/link" && method === "GET") {
+      return reply(json({
+        enabled: !!opts.line, linked: lineLinked, linked_at: lineLinked ? "2026-12-20T03:00:00Z" : null,
+        push_enabled: linePush,
+        add_friend_url: opts.line ? "https://line.me/R/ti/p/e2e" : null,
+        notice: { version: "1", items: ["会話は、LINEヤフー株式会社のサーバーを経由します。", "いつでも解除できます。"] },
+      }));
+    }
+    if (path === "/v1/line/link/code" && method === "POST") {
+      return reply(json({
+        code: "ABCD-2345", expires_at: new Date(Date.now() + 600_000).toISOString(), add_friend_url: "https://line.me/R/ti/p/e2e",
+      }));
+    }
+    if (path === "/v1/line/push" && method === "PUT") {
+      linePush = body.enabled;
+      return reply(json({ push_enabled: linePush }));
+    }
+    if (path === "/v1/line/link" && method === "DELETE") {
+      const unlinked = lineLinked;
+      lineLinked = false;
+      return reply(json({ unlinked }));
     }
     const seenAction = path.match(/^\/v1\/proactive\/([^/]+)\/seen$/);
     if (seenAction && method === "POST") {

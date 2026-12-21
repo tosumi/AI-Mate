@@ -61,6 +61,7 @@ main { flex: 1; display: flex; flex-direction: column; padding: 1rem 0; }
 .proactive-label { margin-left: 0.3rem; }
 .push { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
 .push-status { margin: 0; }
+.link-code { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 1.8rem; font-weight: 600; letter-spacing: 0.1em; user-select: all; }
 /* 押せることが分かるように、影で少し立体感を出す(2026-11-21 のユーザーの指示) */
 button.raised { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06), 0 2px 5px rgba(0, 0, 0, 0.18); font-weight: 600; transition: box-shadow 0.15s, transform 0.15s; }
 button.raised:hover:not(:disabled) { box-shadow: 0 2px 0 rgba(0, 0, 0, 0.06), 0 4px 10px rgba(0, 0, 0, 0.22); transform: translateY(-1px); }

@@ -147,7 +147,7 @@ Not launched, but the launch prerequisites are drafted:
 - 日本語だけ。/ Japanese only.
 - 一般公開していない(試験環境だけ)。/ Not publicly launched (dev environment only).
 - 試験環境のサイトの名前(独自ドメインなし)のため、Microsoft Edge でブラウザの通知が止められることがある。/ Without a custom domain, Microsoft Edge may block browser notifications.
-- LINE(v1.9)、音声・映像(v2.0)は未実装。/ LINE (v1.9) and voice/video (v2.0) are not implemented.
+- LINE(v1.9)は、試験環境で確認中(話せる時間が限られる)。音声・映像(v2.0)は未実装。/ LINE (v1.9) is under test in the dev environment, with limited hours. Voice/video (v2.0) is not implemented.
 
 ---
 
@@ -291,7 +291,7 @@ v1.0のマイルストーンは、M0(クラウド基盤)に続いて、M1〜M5�
 - 監査ログ(`audit_logs`)のアカウント削除後の保持期間。法務の確認を経て決める。
 - 各種係数の初期値(同期の強さ、無言スコア`a1〜a9`、話題選択`b1〜b5`、記憶の検索の重み`λ1〜λ6`、性格タイプの既定値の式、関係値による変調の幅)。評価データで調整する。
 - 診断(質問バンク)の質問の品質と、境界判定のしきい値。パイロットで調整する。
-- LINEの仕様上の制約の確認(v1.9)。(応答の生成のモデルは、2026-11-20 に `gpt-6.2-sol` に決定)
+- LINE の時間外の案内と話しかけの、実機での確認(v1.9。本体仕様書 §15.1 の M12)。(応答の生成のモデルは、2026-11-20 に `gpt-6.2-sol` に決定)
 - 既存の性格診断の名称や、第三者の登録商標は使用しない方針。性格タイプの名称とIDは、このプロジェクト独自のもの。
 
 ## 検討して見送った案・将来の検討

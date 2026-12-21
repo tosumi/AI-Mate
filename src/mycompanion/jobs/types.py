@@ -18,6 +18,8 @@ JobKind = Literal[
     "purge_audit_logs",  # 保持期間を過ぎた監査ログの削除
     "ping",  # 何もしない(キューの疎通の確認)
     "proactive",  # 1組(ユーザー × ペルソナ)の自発発話の判定と、話しかけ(§15.1 の M8)
+    "line_turn",  # LINE の発話への応答(受信箱の未処理の分。専用のキュー line-events。§15.1 の M12)
+    "line_unsend",  # LINE の送信取消(応答したターンと、そこからの記憶を消す。同上)
 ]
 JOB_KINDS: frozenset[str] = frozenset(get_args(JobKind))
 SYSTEM_SESSION = "system"  # ユーザーに属さないジョブのセッション ID
@@ -36,12 +38,14 @@ class Job:
     timezone: str | None = None  # 日次・月次: ユーザーのタイムゾーン(整理の日付の区切り)
     day: str | None = None  # consolidate_daily: 未整理の最も古い日(YYYY-MM-DD)
     period: str | None = None  # consolidate_monthly: YYYY-MM
-    subject: str | None = None  # delete_identity: 外部テナントのユーザーのオブジェクト ID
+    subject: str | None = None  # delete_identity: 外部テナントのユーザーのオブジェクト ID。line_unsend: メッセージの ID
 
     def __post_init__(self) -> None:
         if self.kind not in JOB_KINDS:
             raise JobFormatError(f"ジョブの種類が不正です: {self.kind}")
-        needs_scope = self.kind in ("close_session", "consolidate_daily", "consolidate_monthly", "proactive")
+        needs_scope = self.kind in (
+            "close_session", "consolidate_daily", "consolidate_monthly", "proactive", "line_turn", "line_unsend"
+        )  # fmt: skip
         if needs_scope and (self.user_id is None or not self.persona_id):
             raise JobFormatError(f"{self.kind} には user_id と persona_id が必要です")
         if self.kind == "close_session" and self.session_id is None:
@@ -50,8 +54,8 @@ class Job:
             raise JobFormatError("consolidate_daily には day が必要です")
         if self.kind == "consolidate_monthly" and not self.period:
             raise JobFormatError("consolidate_monthly には period が必要です")
-        if self.kind == "delete_identity" and not self.subject:
-            raise JobFormatError("delete_identity には subject が必要です")
+        if self.kind in ("delete_identity", "line_unsend") and not self.subject:
+            raise JobFormatError(f"{self.kind} には subject が必要です")
 
     @property
     def queue_session(self) -> str:

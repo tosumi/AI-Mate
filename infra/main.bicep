@@ -87,6 +87,21 @@ param alertEmail string = ''
 param draftDeployment string = 'gpt-6-2-sol'
 param filterDeployment string = 'gpt-6-2-sol'
 
+// LINE(本体仕様書 §15.1 の M12)。チャネル ID は秘密ではないが、アカウントの情報なので、環境変数から渡す。
+// チャネルシークレットは Key Vault の line-channel-secret に、手で入れる(ここには書かない)
+@description('LINE の Messaging API のチャネル ID。空なら、LINE の受け付けを動かさない')
+param lineChannelId string = ''
+@description('LINE の公式アカウントの友だち追加の URL。空なら、連携のコードを発行しない')
+param lineAddFriendUrl string = ''
+@description('LINE を使うとき、API を1台起動しておく時間帯(cron、日本時間)。最小レプリカ数が0のときだけ使う。config.py の line_hours と合わせる')
+param lineHours array = [
+  { name: 'line-morning', start: '0 7 * * *', end: '0 10 * * *' }
+  { name: 'line-noon', start: '0 11 * * *', end: '0 14 * * *' }
+  { name: 'line-evening', start: '0 18 * * *', end: '0 21 * * *' }
+]
+@description('API の最小レプリカ数。dev を24時間の稼働に切り替えるときは 1(時間帯の規則は使わなくなる)')
+param apiMinReplicas int = envName == 'dev' ? 0 : 1
+
 var suffix = uniqueString(resourceGroup().id)
 var base = '${namePrefix}-${envName}'
 var compact = '${namePrefix}${envName}${suffix}'
@@ -346,6 +361,19 @@ resource jobsQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' =
   }
 }
 
+// LINE の発話(整理のジョブのうしろで待たせないため、分ける。メッセージは ID だけ。§15.1 の M12)
+resource lineQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
+  parent: serviceBus
+  name: 'line-events'
+  properties: {
+    requiresSession: true
+    lockDuration: 'PT1M' // 処理中は、アプリが延長する
+    maxDeliveryCount: 5
+    defaultMessageTimeToLive: 'P1D' // 受信箱の行と同じ。過ぎたら捨てる
+    deadLetteringOnMessageExpiration: false
+  }
+}
+
 resource serviceBusRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
   for p in dataPrincipals: {
     scope: serviceBus
@@ -517,6 +545,21 @@ var appSecrets = [
   }
 ]
 
+// LINE(API と、話しかけを送る毎時のジョブが使う。§15.1 の M12 の手順3・4)
+var useLine = deployContainerApps && !empty(lineChannelId)
+var lineEnv = concat(
+  useLine ? [{ name: 'LINE_CHANNEL_ID', value: lineChannelId }] : [],
+  empty(lineAddFriendUrl) ? [] : [{ name: 'LINE_ADD_FRIEND_URL', value: lineAddFriendUrl }]
+)
+// 規則を書くと、既定の HTTP の規則が外れるので、HTTP も明示する(ないと、時間帯の外に、Web から起動できない)
+var lineScaleRules = useLine && apiMinReplicas == 0 ? concat(
+  [{ name: 'http', http: { metadata: { concurrentRequests: '10' } } }],
+  map(lineHours, h => {
+    name: h.name
+    custom: { type: 'cron', metadata: { timezone: 'Asia/Tokyo', start: h.start, end: h.end, desiredReplicas: '1' } }
+  })
+) : null
+
 // 運営者の API だけが使う環境変数(§15.1 の M9)。ダッシュボードの対象は、このファイルのリソースの ID(コードに書かない)
 var useOps = deployContainerApps && !empty(opsTenantId)
 var opsEnv = useOps ? [
@@ -562,7 +605,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployContainerAp
           name: 'api'
           image: apiImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: concat(appEnv, opsEnv)
+          env: concat(appEnv, opsEnv, lineEnv)
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8080 } }
             { type: 'Readiness', httpGet: { path: '/readyz', port: 8080 } }
@@ -570,7 +613,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployContainerAp
         }
       ]
       // 本番はコールドスタートを避けるため、最小1レプリカ(§11.5.2)
-      scale: { minReplicas: isDev ? 0 : 1, maxReplicas: isDev ? 1 : 5 }
+      // LINE を使う dev では、決めた時間帯だけ1台を起動しておく(返信トークンの期限に間に合わせるため)
+      scale: { minReplicas: apiMinReplicas, maxReplicas: isDev ? 1 : 5, rules: lineScaleRules }
     }
   }
 }
@@ -602,7 +646,7 @@ resource cycleJob 'Microsoft.App/jobs@2024-03-01' = if (deployContainerApps) {
           image: apiImage
           command: ['python', '-m', 'mycompanion.worker', 'cycle']
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: appEnv
+          env: concat(appEnv, lineEnv)
         }
       ]
     }

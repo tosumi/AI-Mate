@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import type { Api, ConsentStatus } from "./api";
 import { ConsentLabel } from "./consentLabel";
+import { LineLinkSection } from "./LineLinkSection";
 import { useRefreshOnOpen } from "./useRefreshOnOpen";
 
 type Props = { api: Api; onDeleted: () => void; active?: boolean };
@@ -70,8 +71,10 @@ export function Account({ api, onDeleted, active = true }: Props) {
       {message && <p role="status">{message}</p>}
 
       <h2>データの書き出し</h2>
-      <p className="hint">設定、同意、関係、記憶、会話、感情の推定の記録、報告、評価を、JSON のファイルで保存します。</p>
+      <p className="hint">設定、同意、LINE との連携、関係、記憶、会話、感情の推定の記録、報告、評価を、JSON のファイルで保存します。</p>
       <button onClick={download}>書き出す</button>
+
+      <LineLinkSection api={api} active={active} />
 
       <h2>同意</h2>
       <p className="hint">同意書 版 {status?.version}。必須の同意を取り消すと、会話できなくなります。</p>

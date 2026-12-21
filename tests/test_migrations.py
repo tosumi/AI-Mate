@@ -30,11 +30,16 @@ REFERENCE_TABLES = {
     "characters", "audit_logs", "personality_types", "quiz_bank", "character_reviews",
     "rating_snapshots",  # 0017: 人間評価の集計の保存(件数と平均だけ。関数からだけ読み書きする)
     "persona_submissions",  # 0022: 運営者のペルソナの提出(関数からだけ読み書きする。ユーザーのデータなし)
+    "line_push_log",  # 0026: プッシュの通数の枠(どのペルソナかと、本文は持たない。関数からだけ読み書きする)
+    "line_link_attempts",  # 0024: リンクコードの失敗の記録(LINE の識別子のハッシュと時刻だけ。関数からだけ読み書きする)
 }  # fmt: skip
 SCOPED_MARKER = "-- (user_id, character_id) で分離するテーブル"
 USER_MARKER = "-- ユーザー単位で分離するテーブル"
 # 0003 以降で追加した、ユーザー単位で分離するテーブル(個別の文で方針を付けている)
-LATER_USER_TABLES = {"user_throttle", "rate_limits", "proactive_quota", "push_subscriptions"}  # 0018・0020
+LATER_USER_TABLES = {
+    "user_throttle", "rate_limits", "proactive_quota", "push_subscriptions",  # 0018・0020
+    "line_state",  # 0025: LINE で選んでいる相手(ユーザーごとに1つ。会話の内容は持たない)
+}  # fmt: skip
 # 0009 以降で追加した、(user_id, character_id) で分離するテーブル
 LATER_SCOPED_TABLES = {
     "companion_rule_counters",
@@ -44,6 +49,7 @@ LATER_SCOPED_TABLES = {
     "response_reports",  # 0014
     "response_ratings",  # 0016
     "proactive_state",  # 0018
+    "line_events",  # 0025: LINE の発話の受信箱
 }  # fmt: skip
 
 

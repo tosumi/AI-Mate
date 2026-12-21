@@ -28,7 +28,7 @@ const csp = [
 ].join("; ");
 
 const config = {
-  navigationFallback: { rewrite: "/index.html", exclude: ["/assets/*", "/sw.js", "/version.json", "/title.*"] },
+  navigationFallback: { rewrite: "/index.html", exclude: ["/assets/*", "/sw.js", "/version.json", "/title.*", "/line-icons/*"] },
   // Service Worker は、古いものが残らないように、キャッシュさせない
   routes: [
     { route: "/sw.js", headers: { "Cache-Control": "no-cache" } },

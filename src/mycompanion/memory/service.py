@@ -990,6 +990,26 @@ class MemoryManager:
         )  # fmt: skip
         return True
 
+    async def forget_turn(
+        self, user_id: uuid.UUID, persona_id: str, session_id: uuid.UUID, turn_no: int, now: datetime
+    ) -> bool:
+        """1つのターン(会話・感情の推定)と、そこから作った短期記憶を消す(LINE の送信取消。§13.4.5)。"""
+        if self._log is None:
+            return False
+        turns = await self._log.session_turns(user_id, persona_id, session_id)
+        turn_id = next((str(t["turn_id"]) for t in turns if t.get("turn_no") == turn_no), None)
+        if turn_id is None:
+            return False
+        derived = {
+            m.memory_id for m in await self._store.list(user_id, persona_id)
+            if m.tier == "short" and turn_id in m.source_event_ids
+        }  # fmt: skip
+        if derived:
+            await self._store.soft_delete(user_id, persona_id, list(derived), now)
+            if self.topics is not None:
+                await self.topics.on_memories_deleted(user_id, persona_id, derived, now)
+        return await self._log.delete_turns(user_id, persona_id, [turn_id]) > 0
+
     async def set_muted(self, user_id: uuid.UUID, persona_id: str, memory_id: uuid.UUID, muted: bool) -> bool:
         if await self._store.get(user_id, persona_id, memory_id) is None:
             return False

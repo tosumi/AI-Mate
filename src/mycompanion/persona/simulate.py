@@ -161,6 +161,7 @@ def persona_from_definition(definition: PersonaDefinition) -> Persona:
         adaptation=row["adaptation_json"],
         preferences=row["preferences_json"],
         event_rules=row["event_rules_json"],
+        liked=pio.liked_items(row["likes_dislikes_json"]),
     )
 
 

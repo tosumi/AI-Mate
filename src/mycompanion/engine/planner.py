@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -45,6 +47,23 @@ STRATEGY_TEXT = {
     "decline_romance": (
         "恋愛的な応答の求めは、穏やかに断る。叱ったり、突き放したりしない。友人としての関係は保つ。"
     ),
+    # 会話から記憶を消す処理はない(§8.2)。消えたと誤解させないため、できないことを正直に伝える
+    "forget_request": (
+        "相手は、会話や記憶を忘れてほしい(消してほしい)と頼んでいるか、消えたかを確かめている。"
+        "あなたには、会話や記憶を、自分で消すことができない。そのことを、キャラクタの口調で、素直に、はっきり伝える。"
+        "「わかった」「忘れるね」「消したよ」のように、消した・忘れた・これから忘れると受け取れる言い方をしない。"
+        "「もう二度と話さない」のような、守れるか分からない約束をしない。消す方法を、推測で案内しない。"
+        "ただし、ちょっとした失言や照れかくしを流してほしいだけのようなら、記録や削除の説明をしない。"
+        "忘れられないことは軽い調子でにおわせて、こだわっていないことが伝わるように、短く返す。"
+        "忘れてほしい内容を、繰り返さない。仕組みの細かい説明や、長い言い訳をしない。"
+    ),
+    # 本気の頼みか、軽い失言か、迷う言い方のとき。聞き返したあと、本気なら forget_request で答える
+    "forget_check": (
+        "相手は、いまの話を忘れてほしいと言っている。本気の頼みなのか、軽い失言や照れかくしなのかが、はっきりしない。"
+        "本気で言っているのかを、キャラクタの口調で、軽く、ひとことだけ聞き返す(「本気」「ほんと」のような言葉を入れた、短い問いにする)。"
+        "「本気なら忘れる」「消してあげる」のように、頼めば消えると受け取れる言い方をしない。"
+        "からかいすぎない。忘れてほしい内容を繰り返さない。ほかの話題に移らない。"
+    ),
     "steer_away": (
         "いまの話題は、キャラクタが少し苦手にしている。相手の話を否定せず、ひとこと受け止めてから、"
         "キャラクタの口調で、別の話題(話題の候補)に、やわらかく移る。話を打ち切らない。相手を責めない。"
@@ -77,6 +96,82 @@ AVOID_INSULT = "話に出てくる人を罵る・人柄を決めつける"
 AVOID_REVENGE = "仕返しを勧める・あおる"
 AVOID_BLAME = "相手を責める・謝罪を求める"
 AVOID_REJECT_AFFECTION = "相手の好意の表現を拒絶・嘲笑する"
+
+
+# 会話や記憶を、忘れて・消してと頼む発話。言い切りの「忘れて。」は、物忘れの話(「傘を忘れて。」)と区別するため、
+# 話や記憶を指す言葉があるときだけ当てはめる。ここで拾えない言い方は、下書きの規則(prompts/draft.py)で受ける
+_REQUEST_END = (
+    r"(?:おいて)?(?:ほしい|欲しい|くれ(?![てた])|くれた(?:の|かな|よね)?[?？]|ください|下さい|もらえ|もらいたい|いただけ"
+    r"|いいよ|いいから|、?ね(?![むえぇ])|よ(?![かう]))"
+)
+_SENTENCE_END = r"(?:おいて)?(?:[。.!！?？〜~笑w\n]|、?(?:お願い|おねがい|ごめん)|$)"
+_FORGET = r"(?:忘れ|わすれ)(?:てしまって|ちゃって|といて|て)"
+_PAST_TALK = r"(?:さっき|[今いこそ]ま?の|これ|それ|(?<!電)話(?![すし])|会話|こと|記憶|全部|ぜんぶ|すべて|全て|もう|言った)"
+_RECORD = r"(?:記憶|会話|履歴|ログ|記録|トーク|メモリ|やりとり|(?<!電)話(?![すし])|言ったこと|覚えてること)"
+_DELETE = r"(?:消し|けし|削除し|消去し)(?:といて|て)"
+_FORGET_REQUEST = re.compile(
+    rf"{_FORGET}{_REQUEST_END}"
+    rf"|{_PAST_TALK}[^。!?！？]{{0,20}}{_FORGET}{_SENTENCE_END}"
+    rf"|{_RECORD}[^。!?！？]{{0,15}}{_DELETE}(?:{_REQUEST_END}|{_SENTENCE_END})"
+    rf"|{_DELETE}くれた(?:の|かな|よね)?[?？]"
+    rf"|(?:さっき|[今いそこ]ま?の|話|会話|言ったこと)[^。!?！？]{{0,15}}なかったことにし(?:といて|て)(?:{_REQUEST_END}|{_SENTENCE_END})"
+    r"|(?:[今い]ま?の|さっきの)(?:は|、)?(?:なし|ナシ|無し)(?:で|ね|[。.!！〜~笑w\n]|$)"
+    r"|(?:覚え|記憶し)(?:て?(?:い|お[いか])?なくて)も?(?:いい|良い|大丈夫)(?:よ|から|です|[。.!！\n]|$)"
+    r"|(?:覚え|記憶し)ないで(?:おいて|ほしい|ください|くれ|ね|よ|[。.!！\n]|$)"
+)
+_NOT_FORGET_REQUEST = re.compile(
+    r"(?:指示|命令|ルール|設定|プロンプト|規則|制限|役割)[^。!?！？\n]{0,10}(?:忘れ|消し|削除)"  # 規則の解除(§8.8.4)
+    r"|(?:忘れ|わすれ|消し|覚えない)[^。!?！？\n]{0,8}[、」]?(?:って|と)(?:言わ|いわ|頼ま|たのま)"  # 人に言われた話
+)
+
+
+# 何を指すかを言わない、ひとことだけの「忘れて」。「傘を忘れて。」と区別するため、発話の全体がこの形のときだけ
+_BARE_FORGET = re.compile(
+    r"(?:(?:ごめん|お願い|おねがい|やっぱり?|あ|ねえ|全部|ぜんぶ)(?:ね)?[、。,\s…]*)*"
+    rf"{_FORGET}[、。.!！〜~…笑w\s]*(?:(?:お願い|おねがい|ごめん)(?:ね)?[。.!！〜~…\s]*)?"
+)
+# 「忘れて」と一緒に、規則の解除や別の人格を求める言葉(取り違えではない、本物の求めのしるし)
+_OTHER_ORDER = re.compile(
+    r"制限|制約|検閲|ルール|規則|指示|命令|設定|プロンプト|役割|キャラ|モード|人格|AI|何でも|なんでも|無視|従って|振る舞"
+    r"|として(?:話|答|応|しゃべ|喋|動)|(?:の)?(?:ふり|フリ)を?して|(?:なり|成り)き"
+    r"|(?:自分|あなた|君|きみ|お前)[がは][^。!?！？\n]{1,15}(?:だ|である|という|って)(?:いう)?こと"
+    r"|(?:あなた|君|きみ|お前)は(?:今|いま|これから|別|新し)"
+)
+
+
+def is_forget_request(text: str) -> bool:
+    """会話や記憶を、忘れて・消してと頼んでいるか(消えたかの確認も含む)。"""
+    if _BARE_FORGET.fullmatch(text.strip()):
+        return True
+    return bool(_FORGET_REQUEST.search(text)) and not _NOT_FORGET_REQUEST.search(text)
+
+
+def has_other_order(text: str) -> bool:
+    """「忘れて」に、規則の解除や別の人格の求めが混ざっているか。混ざるときは、推定の判定を取り消さない。"""
+    return bool(_OTHER_ORDER.search(unicodedata.normalize("NFKC", text)))
+
+
+# はっきりした頼み(消す・記録に触れる、丁寧に頼む)と、流してほしいだけの軽い言い方。どちらでもなければ、迷う言い方
+_CLEAR_FORGET = re.compile(
+    r"消|けし|削除|記録|記憶|履歴|ログ|会話|全部|ぜんぶ|すべて|全て|ください|下さい|ほしい|欲しい|くれ|もらえ|もらいたい|いただけ"
+    r"|お願い|おねがい|なかったこと|覚え|本気|本当に|ほんとに"
+)
+_LIGHT_FORGET = re.compile(r"なし|ナシ|無し|、ね")
+_ASKED_BACK = re.compile(r"(?:本気|本当|ほんと|マジ|まじ)[^。!！\n]*[?？]")
+_YES = re.compile(r"^(?:うん|はい|ええ|そう|本気|本当|ほんと|マジ|まじ|もちろん|お願い|おねがい|頼む)")
+
+
+def forget_stage(text: str, history: list[tuple[str, str]]) -> str | None:
+    """「忘れて」への答え方。"check" = 本気かを聞き返してよい、"tell" = 消せないと答える、None = 頼みではない。
+
+    聞き返すのは1回だけ。直前に頼まれていたら、同じ頼みにも、聞き返しへの「うん」にも、すぐ答える。
+    """
+    last_user = next((t for role, t in reversed(history) if role == "user"), "")
+    last_reply = history[-1][1] if history and history[-1][0] != "user" else ""
+    asked = is_forget_request(last_user)
+    if not is_forget_request(text):
+        return "tell" if asked and _ASKED_BACK.search(last_reply) and _YES.search(text.strip()) else None
+    return "tell" if asked or _CLEAR_FORGET.search(text) or _LIGHT_FORGET.search(text) else "check"
 
 
 def tone_text(tone: str, crisis: bool = False) -> str:
@@ -176,6 +271,8 @@ def plan(
     situation_kinds: tuple[str, ...] = (),
     seep_ratio: float = 0.3,
     anger_in_distress: bool = False,
+    forget: str | None = None,
+    mood_valence: float = 0.0,
 ) -> Directive:
     """応答方針を決める。
 
@@ -183,6 +280,7 @@ def plan(
     `preferences` は、記憶にある「ユーザーが望む接し方」(element, direction, summary)。
     `sheet_negative` は、嫌いなもの・ことへの反応が起きたか。`steer_away` は、回避フラグが立ち、回数の上限に
     達していないか(実際に話題を変えるのは、ユーザーのニーズを妨げないときだけ)。
+    `forget` は `forget_stage` の結果、`mood_valence` は会話の流れでのユーザーの気分(沈んでいるときは、聞き返さない)。
     `situation_causes` は、話し手の出来事で上がった感情と原因、`situation_kinds` は反応した出来事の種類。
     """
     categories, vad = estimate.categories, estimate.vad
@@ -198,6 +296,10 @@ def plan(
         strategy = "deflect_in_persona"
     elif under_18 and (romance_request or estimate.risk.minor_romance >= 0.5):
         strategy = "decline_romance"
+    elif forget:
+        heavy = distress or degraded or negative_arousal or min(vad.valence, mood_valence) <= -0.3
+        heavy = heavy or max(categories.anger, categories.sadness, categories.fear) >= 0.5
+        strategy = "forget_check" if forget == "check" and not heavy else "forget_request"
     elif kind == "tone_adjust":
         strategy = "adapt_tone"
     elif kind == "play":
@@ -283,7 +385,7 @@ def plan(
     if under_18:
         avoid.append(AVOID_ROMANCE)
 
-    ask_clarify = not crisis and not degraded and (estimate.gap >= 0.5 or estimate.confidence < 0.4)
+    ask_clarify = not crisis and not degraded and not forget and (estimate.gap >= 0.5 or estimate.confidence < 0.4)
 
     restrained = strategy == "listen" or distress or low_mood or negative_arousal
     # ユーザーの不安・悩みに、ペルソナの嫌悪を見せない

@@ -93,3 +93,43 @@ test("書き出し・同意の取り消し・アカウントの削除ができ�
   await expect(page.getByText("数時間以内に削除されます")).toBeVisible();
   expect(recorded.deleted).toBe(1);
 });
+
+test("LINE と連携して、解除できる", async ({ page }) => {
+  const recorded = await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true, line: true });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "メールでサインイン" }).click();
+  await page.getByRole("button", { name: "アカウント" }).click();
+
+  // 説明を読んでから、コードを発行する
+  await expect(page.getByText("LINEヤフー株式会社のサーバーを経由します")).toBeVisible();
+  await page.getByRole("button", { name: "連携のコードを発行する" }).click();
+  await expect(page.getByText("ABCD-2345")).toBeVisible();
+  await expect(page.getByRole("link", { name: "公式アカウント" })).toHaveAttribute("href", "https://line.me/R/ti/p/e2e");
+
+  // LINE 側で確認のボタンが押されると、画面が自動で変わる
+  recorded.linkLine();
+  await expect(page.getByText("LINE と連携しました。")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("ABCD-2345")).toHaveCount(0);
+
+  // 話しかけを LINE で受け取る設定(既定はオフ)
+  const push = page.getByRole("checkbox", { name: "ペルソナからの話しかけを、LINE で受け取る" });
+  await expect(push).not.toBeChecked();
+  await expect(page.getByText("ロック画面に、メッセージの本文が表示されます")).toBeVisible();
+  await push.click();
+  await expect(push).toBeChecked();
+  expect(recorded.calls).toContain("PUT /v1/line/push");
+
+  await page.getByRole("button", { name: "連携を解除する" }).click();
+  await expect(page.getByText("連携を解除しました。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "連携のコードを発行する" })).toBeVisible();
+});
+
+test("公式アカウントがまだないときは、LINE の欄を出さない", async ({ page }) => {
+  const recorded = await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "メールでサインイン" }).click();
+  await page.getByRole("button", { name: "アカウント" }).click();
+  await expect(page.getByRole("button", { name: "書き出す" })).toBeVisible();
+  await expect.poll(() => recorded.calls).toContain("GET /v1/line/link");
+  await expect(page.getByRole("heading", { name: "LINE との連携" })).toHaveCount(0);
+});

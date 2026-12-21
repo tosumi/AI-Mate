@@ -36,6 +36,17 @@ export type Conversation = { session_id: string | null; turns: ConversationTurn[
 /** ペルソナから話しかけたメッセージ(まだ表示していないもの。§15.1 の M8)。 */
 export type ProactiveMessage = { persona_id: string; name: string; session_id: string; turn_no: number; text: string; ts: string };
 
+/** LINE との連携の状況(§13.4.3)。enabled は、公式アカウントが用意されていて、コードを発行できるか。 */
+export type LineLink = {
+  enabled: boolean;
+  linked: boolean;
+  linked_at: string | null;
+  push_enabled?: boolean; // 話しかけを LINE で受け取る(古いサーバーにはない)
+  add_friend_url: string | null;
+  notice: { version: string; items: string[] };
+};
+export type LineLinkCode = { code: string; expires_at: string; add_friend_url: string };
+
 export class Api {
   private readonly baseUrl: string;
   private readonly token: TokenSource;
@@ -130,6 +141,22 @@ export class Api {
 
   markProactiveSeen(personaId: string, sessionId: string): Promise<{ seen: boolean }> {
     return this.request("POST", `/v1/proactive/${encodeURIComponent(personaId)}/seen`, { session_id: sessionId });
+  }
+
+  lineLink(): Promise<LineLink> {
+    return this.request("GET", "/v1/line/link");
+  }
+
+  issueLineCode(noticeVersion: string): Promise<LineLinkCode> {
+    return this.request("POST", "/v1/line/link/code", { notice_version: noticeVersion });
+  }
+
+  setLinePush(enabled: boolean): Promise<{ push_enabled: boolean }> {
+    return this.request("PUT", "/v1/line/push", { enabled });
+  }
+
+  unlinkLine(): Promise<{ unlinked: boolean }> {
+    return this.request("DELETE", "/v1/line/link");
   }
 
   exportData(): Promise<unknown> {

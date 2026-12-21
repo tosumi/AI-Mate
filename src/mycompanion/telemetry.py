@@ -1,7 +1,7 @@
 """計測(OpenTelemetry → Application Insights。本体仕様書 §11.5.7、§15.1 の M6-2)。
 
 送るもの: ターン ID、`prompt_version`、応答モード、段ごとの所要時間、LLM の呼び出し回数とトークン数、
-HTTP の経路(テンプレート)・状態・所要時間、ジョブの種類・結果・件数・所要時間、エラーの種類、
+HTTP の経路(テンプレート)・状態・所要時間、LINE のイベントの種類と結果・所要時間、ジョブの種類・結果・件数・所要時間、エラーの種類、
 件数だけのログ(`mycompanion` のロガー)。
 
 送らないもの: 会話・記憶の本文、プロンプト、`user_id`・メールアドレス・Entra のサブジェクト、IP アドレス、
@@ -34,6 +34,9 @@ _llm_tokens = _meter.create_counter("mycompanion.llm.tokens", unit="token", desc
 _http_seconds = _meter.create_histogram("mycompanion.http.seconds", unit="s", description="API の所要時間(経路別)")
 _job_seconds = _meter.create_histogram("mycompanion.job.seconds", unit="s", description="ジョブの所要時間")
 _job_items = _meter.create_counter("mycompanion.job.items", description="ジョブで処理した件数(種類別)")
+_line_events = _meter.create_counter("mycompanion.line.events", description="LINE のイベントと送信の結果(種類別)")
+_line_seconds = _meter.create_histogram("mycompanion.line.seconds", unit="s", description="LINE の所要時間(段ごと)")
+_startup_seconds = _meter.create_histogram("mycompanion.startup_seconds", unit="s", description="API の起動の所要時間")
 
 # 属性として許す値(これ以外のキーは、送る前に落とす)
 _TURN_KEYS = ("turn_id", "prompt_version", "response_mode", "filter_mode", "env")
@@ -108,6 +111,20 @@ def record_llm(purpose: str, outcome: str, usage: Any = None) -> None:
 def record_http(route: str, method: str, status: int, seconds: float) -> None:
     """API の所要時間。`route` は経路のテンプレート(「/v1/memory/{memory_id}」。実際の ID は入れない)。"""
     _http_seconds.record(seconds, {"route": route, "method": method, "status": status})
+
+
+def record_line_event(kind: str) -> None:
+    """LINE のイベントの種類(message など)か、送信の結果(reply_sent など)を数える。"""
+    _line_events.add(1, {"kind": kind})
+
+
+def record_line_seconds(stage: str, seconds: float) -> None:
+    """`receive`: LINE での発生から受信まで(API の起動の待ちを含む)。`reply`: 受信から、返信が受理されるまで。"""
+    _line_seconds.record(seconds, {"stage": stage})
+
+
+def record_startup(seconds: float) -> None:
+    _startup_seconds.record(seconds)
 
 
 def record_job(kind: str, status: str, seconds: float, counts: Mapping[str, int]) -> None:

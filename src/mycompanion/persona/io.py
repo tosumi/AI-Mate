@@ -139,6 +139,12 @@ def parse_value(text: str) -> Any:
     return yaml.safe_load(text)
 
 
+def liked_items(likes_dislikes: Any) -> dict[str, str]:
+    """`likes_dislikes_json` の「好き」を、区分 → 項目の ID にする。"""
+    liked = (likes_dislikes or {}).get("liked") or {}
+    return {category: str(item["id"]) for category, item in liked.items() if item and item.get("id")}
+
+
 def to_persona_row(definition: PersonaDefinition) -> dict[str, Any]:
     """`personas` テーブルの1行(JSON の列は辞書のまま)。`traits` は、ここで解決して固定する。"""
     traits = resolve(definition).as_dict()
