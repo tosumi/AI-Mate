@@ -221,10 +221,11 @@ az group delete --name $env:AZURE_RESOURCE_GROUP
 ## LINE(本体仕様書 §15.1 の M12 の手順3・4)
 
 LINE の公式アカウントのトークを受け付けて、返信します。`LINE_CHANNEL_ID` が空のあいだは、何も動きません。
+利用者向けの使い方は [docs/line-guide.md](../docs/line-guide.md)。時間帯や自動応答の文面を変えたら、そちらも直します。
 
-1. マイグレーション 0025 と 0026 を流す(`uv run python -m mycompanion.db.migrate`)。
+1. マイグレーション 0024〜0026 を流す(`uv run python -m mycompanion.db.migrate`)。0024 は Web での連携のコードの発行、0025・0026 は LINE の受け付けに使います。
 2. LINE 公式アカウントを新しく作り、管理画面で Messaging API を有効にする。**プロバイダーは、あとで変えられません**。
-   応答設定では、「チャット」をオフ、「Webhook」をオンにする。
+   応答設定では、「チャット」をオフ、「Webhook」をオン、「応答メッセージ」をオンにする(応答メッセージは、手順8の時間外の案内に使う)。
 3. チャネルシークレットを Key Vault に入れる(画面に出ない入力。チャット・`.env`・コマンドの引数に書かない):
 
 ```powershell

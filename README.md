@@ -147,7 +147,7 @@ Not launched, but the launch prerequisites are drafted:
 - 日本語だけ。/ Japanese only.
 - 一般公開していない(試験環境だけ)。/ Not publicly launched (dev environment only).
 - 試験環境のサイトの名前(独自ドメインなし)のため、Microsoft Edge でブラウザの通知が止められることがある。/ Without a custom domain, Microsoft Edge may block browser notifications.
-- LINE(v1.9)は、試験環境で確認中(話せる時間が限られる)。音声・映像(v2.0)は未実装。/ LINE (v1.9) is under test in the dev environment, with limited hours. Voice/video (v2.0) is not implemented.
+- LINE(v1.9)は、試験環境だけで動く(話せる時間が限られる。[使い方](docs/line-guide.md))。音声・映像(v2.0)は未実装。/ LINE (v1.9) runs only in the dev environment, with limited hours ([user guide](docs/line-guide.md)). Voice/video (v2.0) is not implemented.
 
 ---
 
@@ -163,6 +163,7 @@ The rest of this document is the detailed developer documentation (Japanese).
 | [emotion-companion-spec.md](emotion-companion-spec.md) | **本体仕様書**。目的とスコープ、要件、処理パイプライン、感情モデル、ペルソナ定義、応答生成、無言の仕様、記憶(短期・中期・長期)、CLI、クラウド実装方針、DB、安全・倫理、評価、ロードマップ、サンプルペルソナ、意思決定ログ、実装状況(付録F)、検討レポートの未反映の決定(付録G) | rev 1.29 |
 | [persona-designer-spec.md](persona-designer-spec.md) | **ペルソナデザイナ仕様書**。ペルソナの設計・検証・公開の手順、パラメータ辞典、性格タイプの選択と診断、lint、シミュレーション、公開の手順、CLI、実装状況(§18) | rev 1.10 |
 | [collaborator-guide.md](collaborator-guide.md) | **試験の協力者向けの案内**。Web の画面での会話、評価(1〜5 と「詳しく」)、自発発話の見方、報告、自分のデータの扱い(CLI は付録) |
+| [docs/line-guide.md](docs/line-guide.md) | **LINE で話す(利用者向け)**。LINE との連携のしかた、相手の切り替え、話せる時間、話しかけの受け取り、連携の解除、うまくいかないとき | — |
 | [.env.example](.env.example) | **環境変数のひな形**。Azureのアカウント・リソースグループ・エンドポイントなどの変数名(値は空)。値は`.env`(Git の対象外)に書き、`scripts/load-env.ps1`で読み込む。規則は本体仕様書 §11.5.9 | — |
 
 同意書・プライバシーポリシー・利用規約のドラフトは [legal/](legal/) にあります(法的助言ではありません。公開前に、弁護士等の確認が要ります)。
