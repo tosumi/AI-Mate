@@ -7,9 +7,15 @@ import { ConsentLabel } from "./consentLabel";
 import { LineLinkSection } from "./LineLinkSection";
 import { useRefreshOnOpen } from "./useRefreshOnOpen";
 
-type Props = { api: Api; onDeleted: () => void; active?: boolean };
+type Props = {
+  api: Api;
+  onDeleted: () => void;
+  active?: boolean;
+  onEmailSignIn?: () => void; // LINE で入っているときだけ渡す(書き出し・同意・削除に、メールでのサインインが要る。§13.4.8)
+};
 
-export function Account({ api, onDeleted, active = true }: Props) {
+export function Account({ api, onDeleted, active = true, onEmailSignIn }: Props) {
+  const viaLine = onEmailSignIn !== undefined;
   const [status, setStatus] = useState<ConsentStatus | null>(null);
   const [message, setMessage] = useState("");
   const [confirmText, setConfirmText] = useState("");
@@ -70,9 +76,16 @@ export function Account({ api, onDeleted, active = true }: Props) {
       <h1 id="account-title" className="visually-hidden">アカウント</h1>
       {message && <p role="status">{message}</p>}
 
+      {viaLine && (
+        <>
+          <p className="hint">LINE からサインインしています。データの書き出し、同意の取り消し、アカウントの削除には、メールでのサインインが必要です。</p>
+          <button onClick={onEmailSignIn}>メールでサインインし直す</button>
+        </>
+      )}
+
       <h2>データの書き出し</h2>
       <p className="hint">設定、同意、LINE との連携、関係、記憶、会話、感情の推定の記録、報告、評価を、JSON のファイルで保存します。</p>
-      <button onClick={download}>書き出す</button>
+      <button onClick={download} disabled={viaLine}>書き出す</button>
 
       <LineLinkSection api={api} active={active} />
 
@@ -87,7 +100,7 @@ export function Account({ api, onDeleted, active = true }: Props) {
               <span className="badge">{item.required ? "必須" : "任意"}</span>
             </div>
             <div className="actions">
-              <button onClick={() => revoke(item.type, item.label)}>取り消す</button>
+              <button onClick={() => revoke(item.type, item.label)} disabled={viaLine}>取り消す</button>
             </div>
           </li>
         ))}
@@ -102,7 +115,7 @@ export function Account({ api, onDeleted, active = true }: Props) {
         <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} aria-label="確認の入力" />
       </label>
       <div className="choices">
-        <button className="danger" disabled={busy || confirmText !== "delete"} onClick={remove}>
+        <button className="danger" disabled={viaLine || busy || confirmText !== "delete"} onClick={remove}>
           アカウントを削除する
         </button>
       </div>

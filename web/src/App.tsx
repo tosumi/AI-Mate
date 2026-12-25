@@ -1,6 +1,6 @@
 // MyCompanion の Web の画面(本体仕様書 §15.1 の M7)。サインイン → 同意・年齢 → 会話・記憶・設定・アカウント。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { remember, recall } from "./remember";
 import { Account } from "./Account";
 import { Api } from "./api";
@@ -48,6 +48,55 @@ export function App() {
     return () => observer.disconnect();
   }, []);
 
+  // 上部のメニューが1行に収まらないときの縮め方(2026-12-23 のユーザーの指示)。タブ(「アカウント」など)を優先する。
+  //   0: すべて1行 / 1: 「タイトルに戻る」を消す(タイトルへは、左上のロゴからも戻れる) / 2: さらに、タブを2行目に回す
+  // 収まるとは: はみ出さない、タブが横に隠れない、ロゴが3行以上に折り返さない。タブの欄は縮めない(index.css)。
+  // 段階ごとに当てて測る(描画の前に済むので、ちらつかない)
+  const appNameRef = useRef<HTMLAnchorElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const titleLinkRef = useRef<HTMLAnchorElement>(null);
+  const [headerLevel, setHeaderLevel] = useState<0 | 1 | 2>(0);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    const nav = navRef.current;
+    const link = titleLinkRef.current;
+    const appName = appNameRef.current;
+    if (!header || !nav || !link || !appName) {
+      setHeaderLevel(0);
+      return;
+    }
+    const apply = (level: 0 | 1 | 2) => {
+      link.hidden = level >= 1;
+      header.classList.toggle("wrap-tabs", level === 2);
+    };
+    const fits = () => {
+      const lineHeight = parseFloat(getComputedStyle(appName).lineHeight) || appName.offsetHeight;
+      return (
+        header.scrollWidth <= header.clientWidth + 1 &&
+        nav.scrollWidth <= nav.clientWidth + 1 &&
+        appName.offsetHeight <= lineHeight * 2.5
+      );
+    };
+    const check = () => {
+      let level: 0 | 1 | 2 = 0;
+      apply(0);
+      if (!fits()) {
+        level = 1;
+        apply(1);
+        if (!fits()) {
+          level = 2;
+          apply(2);
+        }
+      }
+      setHeaderLevel(level);
+    };
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [phase]);
+
   const [tab, setTabState] = useState<Tab>(() => {
     const saved = recall("tab");
     return TABS.some((t) => t.id === saved) ? (saved as Tab) : "chat";
@@ -85,7 +134,22 @@ export function App() {
 
   async function afterSignIn() {
     const status = await api!.consentStatus();
+    if (status.missing.length > 0 && auth!.method() === "line") {
+      // 同意と年齢の回答は、メールでのサインインで行う(§13.4.8)
+      await auth!.signOut();
+      setMessage("続けるには、同意の確認が必要です。メールでサインインしてください。");
+      setPhase("signed-out");
+      return;
+    }
     setPhase(status.missing.length === 0 ? "main" : "consent");
+  }
+
+  /** LINE で入っているときに、メールでサインインし直す(サインインの画面へ移る)。 */
+  function emailSignIn() {
+    auth!.signIn().catch((e) => {
+      setMessage(signInErrorMessage(e));
+      setPhase("signed-out");
+    });
   }
 
   useEffect(() => {
@@ -93,6 +157,7 @@ export function App() {
     (async () => {
       try {
         if (!(await auth.start())) {
+          setMessage(auth.notice);
           setPhase("signed-out");
           return;
         }
@@ -108,10 +173,10 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="app-header" ref={headerRef}>
-        <a className="app-name back-to-title" href="/" title="タイトルに戻る">FureAI ペルソナ</a>
+      <header className={headerLevel === 2 ? "app-header wrap-tabs" : "app-header"} ref={headerRef}>
+        <a className="app-name back-to-title" href="/" title="タイトルに戻る" ref={appNameRef}>FureAI ペルソナ</a>
         {phase === "main" && (
-          <nav aria-label="画面" className="tabs">
+          <nav aria-label="画面" className="tabs" ref={navRef}>
             {TABS.map((t) => (
               <button key={t.id} className={tab === t.id ? "tab active" : "tab"} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
                 {t.label}
@@ -119,7 +184,9 @@ export function App() {
             ))}
           </nav>
         )}
-        <a className="link" href="/">タイトルに戻る</a>
+        <a className="link" href="/" ref={titleLinkRef} hidden={headerLevel >= 1}>
+          タイトルに戻る
+        </a>
         {(phase === "main" || phase === "consent") && auth && (
           <button className="link" onClick={() => auth.signOut().then(() => setPhase("signed-out"))}>
             サインアウト
@@ -191,7 +258,12 @@ export function App() {
               )}
               {(prefetch || tab === "account") && (
                 <div hidden={tab !== "account"}>
-                  <Account api={api} active={tab === "account"} onDeleted={() => setPhase("deleted")} />
+                  <Account
+                    api={api}
+                    active={tab === "account"}
+                    onDeleted={() => setPhase("deleted")}
+                    onEmailSignIn={auth?.method() === "line" ? emailSignIn : undefined}
+                  />
                 </div>
               )}
             </>

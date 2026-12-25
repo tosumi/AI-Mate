@@ -5,6 +5,12 @@ export const FAKE_AUTH_MARKER = "E2E-ONLY-FAKE-AUTH";
 
 export class FakeAuth {
   private signedIn = false;
+  readonly notice: string = "";
+
+  /** E2E で、LINE で入ったときの画面を確かめるための切り替え。 */
+  method(): "email" | "line" {
+    return this.signedIn && window.sessionStorage.getItem("e2e-via") === "line" ? "line" : "email";
+  }
 
   start(): Promise<boolean> {
     return Promise.resolve(this.signedIn);

@@ -710,6 +710,12 @@ class Engine:
             # 頼みの発話は平坦なことが多く、平均すると気分が薄まるので、その前の気分も見る
             mood_valence=min(m.vad["valence"] for m in (calc.user_mood, before.user_mood) if m is not None),
         )
+        # 「忘れて」の3回目の本気の頼みは、ペルソナの「自分では消せない」の代わりに、記憶の削除のしかたを
+        # システム通知で伝える(§8.2)。文面はコードで決め、ペルソナには書かせない。
+        # 危機のときは、戦略が crisis_support になるので出ない
+        guide = planner.memory_guide(turn.channel, text, history, directive.strategy) if forget else None
+        if guide:
+            notices.append(_notice("memory_guide", guide))
 
         # --- 想起の確定と、話題選択(§9.9.1、§8.7) ---
         topic_offered = False
@@ -802,8 +808,8 @@ class Engine:
 
         # --- 応答の組み立て(C の結果、F 感情フィルタ、G 出力前チェック) ---
         draft_sec = filter_sec = 0.0
-        if cooldown_started:
-            reply = _Reply(mode="notice", draft_used=False)
+        if cooldown_started or guide:
+            reply = _Reply(mode="notice", draft_used=False)  # システム通知だけ(ペルソナは話さない)
         elif blocked:
             reply = _Reply(mode="full", draft_text=FALLBACK_BLOCKED, fallback=True, draft_used=False)
         elif decision.mode == "silence":

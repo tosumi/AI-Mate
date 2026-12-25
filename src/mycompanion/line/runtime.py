@@ -27,6 +27,7 @@ from mycompanion.jobs.runner import JobResult
 from mycompanion.jobs.types import Job
 from mycompanion.line.client import ChannelSecret, LineClient, keyvault_secret
 from mycompanion.line.link import LineLinkOps
+from mycompanion.line.menu import LineMenu
 from mycompanion.line.processor import LineProcessor
 from mycompanion.line.push import LineProactive, LinePusher
 from mycompanion.line.webhook import LineWebhook
@@ -60,7 +61,8 @@ async def open_line(
     inbox, links = PgLineInbox(database), PgLineLinkStore(database)
     web_url = push_subject(web_origins)
     pusher = LinePusher(client, PgPushLedger(database), settings)
-    processor = LineProcessor(engine, inbox, links, client, stores, account.status, settings, pusher, web_url)
+    menu = LineMenu(client)
+    processor = LineProcessor(engine, inbox, links, client, stores, account.status, settings, pusher, web_url, menu)
 
     async def handle(job: Job, now: datetime) -> JobResult:
         started = time.perf_counter()
@@ -87,7 +89,7 @@ async def open_line(
         queue = InlineJobQueue(handle)
     await secret.get()  # 最初の Webhook を待たせないよう、先に読む(なければ、次の受信で読み直す)
     webhook = LineWebhook(
-        secret, client, LineLinkOps(links, settings), inbox, queue, stores, web_url=web_url, exempt=exempt
+        secret, client, LineLinkOps(links, settings, menu=menu), inbox, queue, stores, web_url=web_url, exempt=exempt
     )
 
     async def close() -> None:

@@ -24,17 +24,20 @@ from typing import Any, Literal, Protocol
 from mycompanion.account.service import AccountError
 from mycompanion.config import EngineSettings
 from mycompanion.line.inbox import LineInbox
+from mycompanion.line.menu import LineMenu
 
 # 混同しやすい文字(0 と O、1 と I と L)を除いた英数字
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 CODE_LENGTH = 8
 
 # 連携の前に表示する説明。内容を変えたら、版を上げる(表示した版を、連携の記録に残す)
-NOTICE_VERSION = "1"
+NOTICE_VERSION = "2"  # 2: LINE からの自動のサインインを足した(§13.4.8。版 1 で連携した人は、オフのまま)
 NOTICE = (
     "LINE での会話は、LINEヤフー株式会社のサーバーを経由します。",
     "LINE の通知やロック画面に、会話の本文が表示されることがあります。",
     "連携は、いつでも解除できます。解除しても、これまでの会話と記憶は残ります。",
+    ("LINE のメニューの「Web を開く」から、メールの確認なしで Web に入れます。あなたの LINE を開ける人は、"
+    "Web の会話と記憶も見られます。「アカウント」の画面で、いつでもオフにできます。"),
     ("コードを、ほかの人に教えないでください。ほかの人から受け取ったコードも、LINE に送らないでください。"
     "その人のアカウントに連携されて、会話を見られるおそれがあります。"),
 )
@@ -96,12 +99,13 @@ class LineLinkOps:
 
     def __init__(
         self, store: LineLinkStore, settings: EngineSettings, add_friend_url: str | None = None,
-        inbox: LineInbox | None = None,
+        inbox: LineInbox | None = None, menu: LineMenu | None = None,
     ) -> None:  # fmt: skip
         self._store = store
         self._settings = settings
         self._add_friend_url = add_friend_url
         self._inbox = inbox
+        self.menu = menu  # LINE の受け付けを動かしていなければ None
 
     # --- Web・CLI から(サインインした本人) ---
 
@@ -141,7 +145,11 @@ class LineLinkOps:
 
     async def unlink(self, user_id: uuid.UUID) -> bool:
         """連携を解除する。会話と記憶は残す。"""
-        return await self._store.unlink(user_id, datetime.now(UTC))
+        link = await self._store.link(user_id)
+        unlinked = await self._store.unlink(user_id, datetime.now(UTC))
+        if unlinked and link is not None and self.menu is not None:
+            await self.menu.reset(str(link["channel_user_id"]))
+        return unlinked
 
     # --- LINE から(署名を検証した Webhook の送信元) ---
 
@@ -155,7 +163,10 @@ class LineLinkOps:
         )
 
     async def confirm(self, line_user_id: str) -> ConfirmResult:
-        return await self._store.confirm(line_user_id, datetime.now(UTC))
+        result = await self._store.confirm(line_user_id, datetime.now(UTC))
+        if result == "linked" and self.menu is not None:
+            await self.menu.reset(line_user_id)  # アカウントの削除などで、前の割り当てが残っていることがある
+        return result
 
     async def resolve(self, line_user_id: str) -> uuid.UUID | None:
         """連携済みの LINE アカウントのユーザー。連携していなければ None。"""
@@ -236,6 +247,7 @@ class InMemoryLineLinkStore:
             return "already_linked"
         self.links[line_user_id] = {
             "user_id": code["user_id"], "linked_at": now, "notice_version": code["notice_version"],
+            "auto_signin": code["notice_version"] != "1",
         }  # fmt: skip
         code["used_at"] = now
         self.audit.append({"action": "line_linked", "target_user_id": code["user_id"], "ts": now})

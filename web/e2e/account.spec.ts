@@ -133,3 +133,26 @@ test("公式アカウントがまだないときは、LINE の欄を出さない
   await expect.poll(() => recorded.calls).toContain("GET /v1/line/link");
   await expect(page.getByRole("heading", { name: "LINE との連携" })).toHaveCount(0);
 });
+
+test("LINE で入ったときは、書き出し・同意の取り消し・削除に、メールでのサインインを求める", async ({ page }) => {
+  await page.addInitScript(() => window.sessionStorage.setItem("e2e-via", "line"));
+  const recorded = await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true, line: true });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "メールでサインイン" }).click();
+  await page.getByRole("button", { name: "アカウント" }).click();
+  await expect(page.getByRole("button", { name: "メールでサインインし直す" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "書き出す" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "取り消す" }).first()).toBeDisabled();
+  await page.getByLabel("確認の入力").fill("delete");
+  await expect(page.getByRole("button", { name: "アカウントを削除する" })).toBeDisabled();
+
+  // 自動のサインインは、ここでオフにできる
+  await expect(page.getByRole("button", { name: "連携のコードを発行する" })).toBeVisible();
+  recorded.linkLine();
+  await page.getByRole("button", { name: "連携のコードを発行する" }).click();
+  const auto = page.getByRole("checkbox", { name: "LINE から自動でサインインする" });
+  await expect(auto).toBeChecked({ timeout: 10_000 });
+  await auto.click();
+  await expect(auto).not.toBeChecked();
+  expect(recorded.calls).toContain("PUT /v1/line/signin");
+});

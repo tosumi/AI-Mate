@@ -27,6 +27,7 @@ from mycompanion.line import webhook as wh
 from mycompanion.line.client import ChannelSecret, LineClient
 from mycompanion.line.inbox import Incoming, InMemoryLineInbox
 from mycompanion.line.link import NOTICE_VERSION, InMemoryLineLinkStore, LineLinkOps
+from mycompanion.line.menu import CLOSED_NAME, LineMenu
 from mycompanion.line.processor import CONSENT_NEEDED, TURN_FAILED, LineProcessor, group
 from mycompanion.line.push import InMemoryPushLedger, LineProactive, LinePusher
 from mycompanion.line.webhook import LineWebhook, valid_signature
@@ -48,6 +49,9 @@ class FakeLine:
         self.used: set[str] = set()
         self.status: dict[str, list[int | Exception]] = {}  # 経路の末尾 → 次から返す結果
         self.used_pushes = 0  # LINE の側で数えている通数
+        self.closed_id: str | None = "rm-closed"  # 登録してある「閉じた状態」のメニュー
+        self.menus: dict[str, str] = {}  # LINE の識別子 → 割り当てたメニュー
+        self.menu_calls: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -58,6 +62,8 @@ class FakeLine:
         assert request.headers["authorization"] == "Bearer at"
         if path.endswith("/quota/consumption"):
             return httpx.Response(200, json={"totalUsage": self.used_pushes})
+        if "/richmenu" in path:
+            return self._menu(request.method, path)
         name = path.rsplit("/", 1)[-1] if not path.endswith("loading/start") else "loading"
         body = json.loads(request.content)
         self.calls.append((name, body, dict(request.headers)))
@@ -72,6 +78,27 @@ class FakeLine:
                 return httpx.Response(400, json={"message": "Invalid reply token"})
             self.used.add(body["replyToken"])
         return httpx.Response(202 if name == "loading" else 200, json={})
+
+    def _menu(self, method: str, path: str) -> httpx.Response:
+        self.menu_calls.append(method)
+        if path.endswith("/richmenu/list"):
+            listed = [{"richMenuId": "rm-open", "name": "mycompanion-main"}]
+            listed += [{"richMenuId": self.closed_id, "name": CLOSED_NAME}] if self.closed_id else []
+            return httpx.Response(200, json={"richmenus": listed})
+        user, _, menu_id = path.removeprefix("/v2/bot/user/").partition("/richmenu")
+        if method == "GET":
+            return httpx.Response(200, json={"richMenuId": self.menus[user]}) if user in self.menus else httpx.Response(404)
+        if method == "DELETE":
+            self.menus.pop(user, None)
+        elif menu_id != f"/{self.closed_id}":
+            return httpx.Response(404, json={"message": "Not found"})
+        else:
+            self.menus[user] = menu_id[1:]
+        return httpx.Response(200, json={})
+
+    def messaging(self) -> list[str]:
+        """メッセージに関わる呼び出し(トークンの取得と、メニューの割り当てを除く)。"""
+        return [name for name, _, _ in self.calls if name != "token"]
 
     def sent(self, name: str) -> list[dict]:
         return [body for kind, body, _ in self.calls if kind == name]
@@ -95,6 +122,7 @@ class Line:
         secret = ChannelSecret(self._secret)
         http = httpx.AsyncClient(transport=httpx.MockTransport(self.api))
         self.client = LineClient("1234567890", secret, http)
+        self.menu = self.link.menu = LineMenu(self.client)
 
         async def consent(user_id: uuid.UUID) -> dict:
             return self.consent[user_id]
@@ -107,7 +135,7 @@ class Line:
         pusher = LinePusher(self.client, self.ledger, SETTINGS)
         self.processor = LineProcessor(
             self.env.engine, self.inbox, self.links, self.client, self.env.stores, consent, SETTINGS, pusher,
-            clock=lambda: self.now, sleep=sleep,
+            menu=self.menu, clock=lambda: self.now, sleep=sleep,
         )  # fmt: skip
         self.proactive = LineProactive(self.inbox, self.links, pusher, self.env.stores, SETTINGS)
         self.queue = InlineJobQueue(self.processor.handle)
@@ -199,7 +227,7 @@ async def test_bad_signature_is_not_processed(line):
     body = json.dumps({"events": [line.say("こんにちは")]}).encode()
     assert not await line.webhook.receive(body, sign(body, "other"))
     await line.settle()
-    assert not line.inbox.rows and not line.turns() and not line.api.calls
+    assert not line.inbox.rows and not line.turns() and not line.api.messaging()
 
 
 async def test_secret_is_read_again_until_it_exists():
@@ -456,6 +484,61 @@ async def test_unlink_from_line_asks_first_and_clears_the_inbox(line):
     assert line.turns() == ["こんにちは"]  # 会話は残す
 
 
+# --- メニューの開閉 ---
+
+
+async def test_menu_closes_after_the_first_reply_and_reopens_on_unlink(line):
+    await line.join()
+    assert LINE_A not in line.api.menus
+    await line.deliver(line.event("postback", postback={"data": msg.LIST + "0"}))
+    await line.deliver(line.event("postback", postback={"data": msg.PICK + "char_1"}))
+    assert LINE_A not in line.api.menus  # 相手を選ぶだけでは、閉じない
+    await line.deliver(line.say("こんにちは"))
+    assert line.api.menus == {LINE_A: "rm-closed"}
+    count = len(line.api.menu_calls)
+    await line.deliver(line.say("元気?"))
+    assert len(line.api.menu_calls) == count  # 済んだあとは、問い合わせない
+    await line.link.unlink(USER_A)  # Web からの解除
+    assert not line.api.menus
+    await line.join()
+    await line.deliver(line.say("また来たよ"))
+    assert line.api.menus == {LINE_A: "rm-closed"}  # 連携し直しても、最初の返事のあとに閉じる
+    await line.deliver(line.event("postback", postback={"data": msg.CONFIRM_UNLINK}))
+    assert not line.api.menus
+
+
+async def test_linking_resets_a_leftover_menu(line):
+    line.api.menus[LINE_A] = "rm-closed"  # アカウントを削除して、登録し直した人
+    await line.join()
+    assert not line.api.menus
+
+
+async def test_menu_stays_open_without_a_persona_reply(line):
+    await line.join()
+    line.consent[USER_A]["missing"] = ["terms"]
+    await line.deliver(line.say("こんにちは"))
+    assert line.api.texts() == [CONSENT_NEEDED] and not line.api.menus  # 案内だけ
+    line.consent[USER_A]["missing"] = []
+    line.api.status["reply"] = [500]
+    await line.deliver(line.say("こんにちは"))
+    assert not line.api.menus  # 届いたか分からない
+
+
+async def test_menu_failure_does_not_affect_the_conversation(line):
+    await line.join()
+    line.api.closed_id = None  # まだ登録していない
+    await line.deliver(line.say("こんにちは"))
+    line.api.closed_id = "rm-closed"
+    await line.deliver(line.say("元気?"))
+    assert line.api.menus == {LINE_A: "rm-closed"} and len(line.api.sent("reply")) == 2
+    line.api.closed_id = "rm-new"  # 登録し直した。新しい人への割り当ては、1回失敗してから、探し直す
+    await line.join(USER_B, LINE_B)
+    await line.deliver(line.say("はじめまして", LINE_B))
+    assert LINE_B not in line.api.menus
+    await line.deliver(line.say("よろしく", LINE_B))
+    assert line.api.menus[LINE_B] == "rm-new" and len(line.api.sent("reply")) == 4
+
+
 # --- 文字以外、ブロック、送信取消 ---
 
 
@@ -479,7 +562,7 @@ async def test_block_and_unblock(line):
     await line.deliver(line.event("unfollow"))
     assert (await line.inbox.state(USER_A)).blocked and await line.link.resolve(LINE_A) == USER_A
     await line.deliver(line.event("follow"))
-    assert not (await line.inbox.state(USER_A)).blocked and not line.api.calls
+    assert not (await line.inbox.state(USER_A)).blocked and not line.api.messaging()
 
 
 async def test_unsend_before_processing(line):

@@ -12,11 +12,13 @@
 
 import {
   type AccountInfo,
+  type AuthenticationResult,
   InteractionRequiredAuthError,
   PublicClientApplication,
 } from "@azure/msal-browser";
 import type { AppConfig } from "./config";
 import { FakeAuth } from "./fakeAuth";
+import { LineAuth } from "./lineAuth";
 
 /** サインインのやり直しが要る(画面から、利用者の操作で、もう一度サインインする)。 */
 export class SignInRequired extends Error {}
@@ -26,6 +28,7 @@ export class Auth {
   private readonly scopes: string[];
   private account: AccountInfo | null = null;
   private started: Promise<boolean> | null = null;
+  private prepared: Promise<AuthenticationResult | null> | null = null;
 
   constructor(config: AppConfig) {
     this.msal = new PublicClientApplication({
@@ -41,16 +44,26 @@ export class Auth {
     this.scopes = [config.apiScope];
   }
 
+  readonly notice: string = ""; // サインインの画面に出す案内(LINE でのサインインの失敗など。lineAuth.ts)
+
+  method(): "email" | "line" {
+    return "email";
+  }
+
   /** 起動時: サインイン済みかを返す(何度呼んでも、処理は1回)。 */
   start(): Promise<boolean> {
     this.started ??= this.begin();
     return this.started;
   }
 
+  /** MSAL の準備(1回だけ)。サインインの画面から戻ってきたときは、その結果を返す(URL の認可コードは、MSAL が消す)。 */
+  private prepare(): Promise<AuthenticationResult | null> {
+    this.prepared ??= this.msal.initialize().then(() => this.msal.handleRedirectPromise().catch(() => null));
+    return this.prepared;
+  }
+
   private async begin(): Promise<boolean> {
-    await this.msal.initialize();
-    // サインインの画面から戻ってきたとき: 結果を受け取る(URL の認可コードは、MSAL が消す)
-    const returned = await this.msal.handleRedirectPromise().catch(() => null);
+    const returned = await this.prepare();
     if (returned?.account) {
       this.account = returned.account;
       return true;
@@ -79,6 +92,7 @@ export class Auth {
   /** サインイン(リダイレクト)。サインインの画面へ移る(戻ってきたら、start が結果を受け取る)。
    * その場でサインインが終わったら true(本物は、画面を移るので常に false)。 */
   async signIn(): Promise<boolean> {
+    await this.prepare(); // LINE で入ったとき(lineAuth.ts)は、start を通らないので、ここで準備する
     await this.msal.loginRedirect({ scopes: this.scopes });
     return false;
   }
@@ -122,10 +136,10 @@ export function signInErrorMessage(error: unknown): string {
 }
 
 /** 画面が使うサインインの形(本物と、E2E 用の偽物で同じ)。 */
-export type AuthLike = Pick<Auth, "start" | "signIn" | "signOut" | "token">;
+export type AuthLike = Pick<Auth, "start" | "signIn" | "signOut" | "token" | "method" | "notice">;
 
 /** サインインを作る。E2E のモードのビルドだけ、偽物にする(production のビルドでは、この分岐ごと消える)。 */
 export function createAuth(config: AppConfig): AuthLike {
   if (import.meta.env.MODE === "e2e") return new FakeAuth();
-  return new Auth(config);
+  return new LineAuth(new Auth(config), config.apiUrl);
 }

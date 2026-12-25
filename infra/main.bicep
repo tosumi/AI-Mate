@@ -91,6 +91,8 @@ param filterDeployment string = 'gpt-6-2-sol'
 // チャネルシークレットは Key Vault の line-channel-secret に、手で入れる(ここには書かない)
 @description('LINE の Messaging API のチャネル ID。空なら、LINE の受け付けを動かさない')
 param lineChannelId string = ''
+@description('LINE ログインのチャネル ID(§13.4.8。Messaging API と同じプロバイダーに作る)。空なら、LINE から Web への自動のサインインを使わない')
+param lineLoginChannelId string = ''
 @description('LINE の公式アカウントの友だち追加の URL。空なら、連携のコードを発行しない')
 param lineAddFriendUrl string = ''
 @description('LINE を使うとき、API を1台起動しておく時間帯(cron、日本時間)。最小レプリカ数が0のときだけ使う。config.py の line_hours と合わせる')
@@ -551,6 +553,8 @@ var lineEnv = concat(
   useLine ? [{ name: 'LINE_CHANNEL_ID', value: lineChannelId }] : [],
   empty(lineAddFriendUrl) ? [] : [{ name: 'LINE_ADD_FRIEND_URL', value: lineAddFriendUrl }]
 )
+// LINE ログイン(API だけが使う)
+var lineLoginEnv = empty(lineLoginChannelId) ? [] : [{ name: 'LINE_LOGIN_CHANNEL_ID', value: lineLoginChannelId }]
 // 規則を書くと、既定の HTTP の規則が外れるので、HTTP も明示する(ないと、時間帯の外に、Web から起動できない)
 var lineScaleRules = useLine && apiMinReplicas == 0 ? concat(
   [{ name: 'http', http: { metadata: { concurrentRequests: '10' } } }],
@@ -605,7 +609,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployContainerAp
           name: 'api'
           image: apiImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: concat(appEnv, opsEnv, lineEnv)
+          env: concat(appEnv, opsEnv, lineEnv, lineLoginEnv)
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8080 } }
             { type: 'Readiness', httpGet: { path: '/readyz', port: 8080 } }

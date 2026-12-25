@@ -165,13 +165,63 @@ def forget_stage(text: str, history: list[tuple[str, str]]) -> str | None:
     """「忘れて」への答え方。"check" = 本気かを聞き返してよい、"tell" = 消せないと答える、None = 頼みではない。
 
     聞き返すのは1回だけ。直前に頼まれていたら、同じ頼みにも、聞き返しへの「うん」にも、すぐ答える。
+    同じ会話の中で、本気の頼みがすでにあったときも、聞き返さない(本気なのは分かっているため)。
     """
     last_user = next((t for role, t in reversed(history) if role == "user"), "")
     last_reply = history[-1][1] if history and history[-1][0] != "user" else ""
     asked = is_forget_request(last_user)
     if not is_forget_request(text):
         return "tell" if asked and _ASKED_BACK.search(last_reply) and _YES.search(text.strip()) else None
-    return "tell" if asked or _CLEAR_FORGET.search(text) or _LIGHT_FORGET.search(text) else "check"
+    clear = _CLEAR_FORGET.search(text) or _LIGHT_FORGET.search(text)
+    return "tell" if asked or clear or _serious_requests(history) > 0 else "check"
+
+
+# 「忘れて」と頼まれたときの、記憶の削除のしかたの案内(§8.2)。ペルソナには書かせず、この文面をシステム通知で出す
+# (ペルソナに案内させると、実際にはない操作を作って答えたため)
+MEMORY_GUIDE_WEB = "覚えている内容は、「記憶」タブから、ご自身で削除できます。"
+MEMORY_GUIDE_LINE = "覚えている内容は、Web 版の「記憶」メニューから削除できます。"
+MEMORY_GUIDE_AT = 3  # 同じセッションの直近の会話で、この回数目からの本気の頼みに出す
+
+
+def is_light_forget(text: str) -> bool:
+    """「今のなし!」「わすれて、ね?」のような、流してほしいだけの軽い言い方か(はっきりした頼みの言葉がないもの)。"""
+    return bool(_LIGHT_FORGET.search(text)) and not _CLEAR_FORGET.search(text)
+
+
+def _serious_requests(history: list[tuple[str, str]]) -> int:
+    """履歴の中の、本気の「忘れて」の頼みの数。
+
+    軽い言い方と、聞き返したもの(本気かどうか、まだ分からない)は数えない。聞き返しに「うん」と答えたときは、
+    その答えを1回と数える。
+    """
+    count, previous, asked_back = 0, "", False
+    for index, (role, said) in enumerate(history):
+        if role != "user":
+            continue
+        reply = history[index + 1][1] if index + 1 < len(history) and history[index + 1][0] != "user" else ""
+        if is_forget_request(said):
+            asked_back = bool(_ASKED_BACK.search(reply))
+            count += 0 if is_light_forget(said) or asked_back else 1
+        else:
+            count += 1 if asked_back and is_forget_request(previous) and _YES.search(said.strip()) else 0
+            asked_back = False
+        previous = said
+    return count
+
+
+def memory_guide(channel: str, text: str, history: list[tuple[str, str]], strategy: str) -> str | None:
+    """「忘れて」の頼みに、ペルソナの返事の代わりに出す案内の文面。出さないときは None(ペルソナが答える)。
+
+    直近の会話(履歴)の中で、3回目からの本気の頼みに出す(1回目・2回目は、ペルソナが「自分では消せない」と答える)。
+    案内だけのターンは履歴に入らないので、そのあとも頼まれるたびに、ペルソナに同じ答えを繰り返させず、案内を出す。
+    軽い言い方(「今のなし!」)と、本気かを聞き返す場面(楽しい話の中の「忘れて」)では出さず、数えもしない。
+    文面は、Web と LINE で分ける(LINE には「記憶」の画面がないため)。CLI では出さない(`/memory forget` で消せる、
+    開発用の経路のため)。
+    """
+    guides = {"web": MEMORY_GUIDE_WEB, "line": MEMORY_GUIDE_LINE}
+    if channel not in guides or strategy != "forget_request" or is_light_forget(text):
+        return None
+    return guides[channel] if _serious_requests(history) + 1 >= MEMORY_GUIDE_AT else None
 
 
 def tone_text(tone: str, crisis: bool = False) -> str:

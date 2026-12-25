@@ -68,6 +68,12 @@ export function LineLinkSection({ api, active }: { api: Api; active: boolean }) 
       setLink((current) => current && { ...current, push_enabled });
     });
 
+  const setAutoSignin = (enabled: boolean) =>
+    run(async () => {
+      const { auto_signin } = await api.setLineAutoSignin(enabled, link!.notice.version);
+      setLink((current) => current && { ...current, auto_signin });
+    });
+
   async function unlink() {
     if (!window.confirm("LINE との連携を解除しますか。会話と記憶は残ります。")) return;
     await run(async () => {
@@ -101,6 +107,23 @@ export function LineLinkSection({ api, active }: { api: Api; active: boolean }) 
               <p className="hint">
                 LINE の通知やロック画面に、メッセージの本文が表示されます。1日1通までで、届くのは 9〜10時、11〜14時、18〜21時のあいだです。
                 「設定」の「ペルソナから話しかけること」も、オンにしてください。LINE で話しかけたペルソナが、LINE で話す相手になります。
+              </p>
+            </>
+          )}
+          {link.auto_signin !== undefined && (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={link.auto_signin}
+                  onChange={(e) => setAutoSignin(e.target.checked)}
+                  disabled={busy}
+                />{" "}
+                LINE から自動でサインインする
+              </label>
+              <p className="hint">
+                LINE のメニューの「Web を開く」から、メールの確認なしで入れます。あなたの LINE を開ける人は、Web の会話と記憶も見られます。
+                アカウントの削除、データの書き出し、同意の変更には、メールでのサインインが必要です。
               </p>
             </>
           )}

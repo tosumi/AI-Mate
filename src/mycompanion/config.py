@@ -422,6 +422,8 @@ class EngineSettings(BaseModel):
     link_code_ttl_minutes: int = Field(default=10, ge=1)
     link_code_max_attempts: int = Field(default=5, ge=1)  # LINE のアカウントごとの、1時間の失敗の上限
     link_code_issue_limit_per_hour: int = Field(default=5, ge=1)
+    line_session_idle_minutes: int = Field(default=30, ge=1)  # LINE で入ったセッションが、使わないと切れるまで(§13.4.8)
+    line_session_max_hours: int = Field(default=12, ge=1, le=24)  # 同、発行から切れるまで
     line_reply_deadline_seconds: int = Field(default=45, ge=1, le=55)  # 過ぎたら、返信ではなくプッシュ(トークンは1分)
     line_batch_wait_seconds: float = Field(default=2.5, ge=0.0)  # 連投をまとめるため、最後の発話から待つ時間
     line_batch_max_seconds: float = Field(default=8.0, ge=0.0)  # 同、最初の発話から待つ上限

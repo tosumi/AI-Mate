@@ -55,6 +55,7 @@ export async function mockApi(
   };
   let lineLinked = false;
   let linePush = false;
+  let lineAutoSignin = true;
   let proactive = [...(opts.proactive ?? [])];
   const memories = [
     { id: "m1", tier: "long", kind: "semantic", summary: "ユーザーはトモと呼ばれたい", pinned: true, core: "user_name", muted: false, source_day: null, period: null },
@@ -124,6 +125,7 @@ export async function mockApi(
       return reply(json({
         enabled: !!opts.line, linked: lineLinked, linked_at: lineLinked ? "2026-12-20T03:00:00Z" : null,
         push_enabled: linePush,
+        auto_signin: lineAutoSignin,
         add_friend_url: opts.line ? "https://line.me/R/ti/p/e2e" : null,
         notice: { version: "1", items: ["会話は、LINEヤフー株式会社のサーバーを経由します。", "いつでも解除できます。"] },
       }));
@@ -132,6 +134,10 @@ export async function mockApi(
       return reply(json({
         code: "ABCD-2345", expires_at: new Date(Date.now() + 600_000).toISOString(), add_friend_url: "https://line.me/R/ti/p/e2e",
       }));
+    }
+    if (path === "/v1/line/signin" && method === "PUT") {
+      lineAutoSignin = body.enabled;
+      return reply(json({ auto_signin: lineAutoSignin }));
     }
     if (path === "/v1/line/push" && method === "PUT") {
       linePush = body.enabled;

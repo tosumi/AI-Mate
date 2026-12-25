@@ -8,6 +8,7 @@ from typing import Any
 
 from mycompanion.db.postgres import Database, Scope
 from mycompanion.line.link import ClaimResult, ConfirmResult, IssueResult
+from mycompanion.line.signin import CreateResult
 
 
 class PgLineLinkStore:
@@ -63,3 +64,35 @@ class PgLineLinkStore:
 
     async def purge(self, before: datetime) -> int:
         return int(await self._unscoped("SELECT purge_line_link_records(%s)", (before,)) or 0)
+
+
+class PgLineSessionStore:
+    """LINE で入ったセッション(マイグレーション 0027 の関数を呼ぶ。§13.4.8)。"""
+
+    def __init__(self, database: Database) -> None:
+        self._db = database
+
+    async def _one(self, sql: str, params: tuple[Any, ...], user_id: uuid.UUID | None = None) -> Any:
+        if user_id is not None:
+            async with self._db.scoped_transaction(Scope(user_id)) as conn:
+                row = await (await conn.execute(sql, params)).fetchone()
+        else:  # user_id が分かる前の処理
+            async with self._db.pool.connection() as conn:
+                row = await (await conn.execute(sql, params)).fetchone()
+        return row[0] if row else None
+
+    async def auto_signin(self, user_id: uuid.UUID) -> bool:
+        return bool(await self._one("SELECT my_line_auto_signin()", (), user_id))
+
+    async def set_auto_signin(self, user_id: uuid.UUID, enabled: bool, notice_version: str, now: datetime) -> bool:
+        sql = "SELECT set_my_line_auto_signin(%s, %s, %s)"
+        return bool(await self._one(sql, (enabled, notice_version, now), user_id))
+
+    async def create(self, line_user_id: str, token_hash: str, now: datetime) -> CreateResult:
+        return await self._one("SELECT create_line_session(%s, %s, %s)", (line_user_id, token_hash, now))
+
+    async def resolve(self, token_hash: str, now: datetime, idle: int, longest: int) -> uuid.UUID | None:
+        return await self._one("SELECT resolve_line_session(%s, %s, %s, %s)", (token_hash, now, idle, longest))
+
+    async def delete(self, token_hash: str) -> None:
+        await self._one("SELECT delete_line_session(%s)", (token_hash,))

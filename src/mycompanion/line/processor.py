@@ -30,6 +30,7 @@ from mycompanion.line.client import LineClient
 from mycompanion.line.icons import icon_url
 from mycompanion.line.inbox import Incoming, LineInbox
 from mycompanion.line.link import LineLinkStore
+from mycompanion.line.menu import LineMenu
 from mycompanion.line.pace import is_question, pause_seconds
 from mycompanion.line.push import LinePusher
 from mycompanion.llm.client import Persona
@@ -59,6 +60,7 @@ class LineProcessor:
     settings: EngineSettings
     pusher: LinePusher
     web_url: str = ""
+    menu: LineMenu | None = None
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
@@ -111,6 +113,7 @@ class LineProcessor:
         persona = await self.personas.get_persona(persona_id)
         consent = await self.consent(user_id)
         turn: tuple[uuid.UUID, int] | None = None
+        spoke = False  # ペルソナが返事をしたか(案内だけのときは False)
         retry_key = uuid.uuid4()
 
         async def on_event(kind: str, _data: dict[str, Any]) -> None:
@@ -131,6 +134,7 @@ class LineProcessor:
                 actions = result.output.actions
                 name = persona.name if persona else ""
                 replies = msg.from_actions(actions, name, icon_url(self.web_url, persona))
+                spoke = any(a.type not in ("system_notice", "silence") for a in actions)
                 calm = all(a.type != "system_notice" for a in actions)  # 危機の案内などを待たせない
                 if persona is not None and replies and calm and not is_question(text):
                     await self._pause(persona, batch, sum(len(a.text) for a in actions if a.type != "silence"))
@@ -146,7 +150,9 @@ class LineProcessor:
             telemetry.record_line_event("silence")
             return turn
         try:
-            await self._send(user_id, line_user_id, batch, replies, retry_key)
+            sent = await self._send(user_id, line_user_id, batch, replies, retry_key)
+            if sent and spoke and self.menu is not None:
+                await self.menu.close(line_user_id, str(link["linked_at"]))  # 最初の返事のあとは、メニューを閉じておく
         except Exception as exc:  # noqa: BLE001 - 送れなくても、応答したターンは残す(送信取消で消せるように)
             logger.warning("LINE への送信に失敗しました: %s", type(exc).__name__)
         return turn
@@ -162,7 +168,7 @@ class LineProcessor:
 
     async def _send(
         self, user_id: uuid.UUID, line_user_id: str, batch: list[Incoming], replies: list[dict[str, Any]], retry_key: uuid.UUID
-    ) -> None:
+    ) -> bool:
         latest = max(batch, key=lambda item: item.received_at)
         waited = (self.clock() - latest.received_at).total_seconds()
         outcome: str = "invalid_token"
@@ -174,6 +180,7 @@ class LineProcessor:
             telemetry.record_line_event(f"push_{outcome}")
         if outcome == "sent":
             telemetry.record_line_seconds("reply", (self.clock() - latest.received_at).total_seconds())
+        return outcome == "sent"
 
     async def _unsend(self, user_id: uuid.UUID, persona_id: str, message_id: str) -> bool:
         """送信取消: 応答したターン(会話・感情の推定)と、そこから作った短期記憶を消す。"""

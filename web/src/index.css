@@ -87,7 +87,7 @@ button.raised:active:not(:disabled) { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); 
 .feedback-actions { display: flex; gap: 0.4rem; }
 .chat-input { display: flex; gap: 0.5rem; position: sticky; bottom: 0; background: var(--bg); padding: 0.5rem 0; }
 .chat-input textarea { flex: 1; font: inherit; padding: 0.5rem; border-radius: 0.6rem; border: 1px solid var(--border); background: var(--persona); color: var(--fg); resize: vertical; }
-.tabs { display: flex; gap: 0.25rem; flex-wrap: nowrap; overflow-x: auto; }
+.tabs { display: flex; gap: 0.25rem; flex-wrap: nowrap; overflow-x: auto; flex-shrink: 0; max-width: 100%; } /* タブは縮めない。幅が足りないときは「タイトルに戻る」を消す(App.tsx) */
 .tab { white-space: nowrap; }
 .tab { border: none; background: none; padding: 0.3rem 0.6rem; border-bottom: 2px solid transparent; border-radius: 0; }
 .tab.active { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -110,6 +110,10 @@ button.danger { border-color: var(--error); color: var(--error); }
   .tab { padding: 0.25rem 0.4rem; font-size: 0.9rem; }
   .app-header button.link { font-size: 0.8rem; padding: 0.25rem; white-space: nowrap; }
 }
+
+/* 幅がとても狭いときは、タブを2行目に回す(App.tsx の headerLevel が 2) */
+.app-header.wrap-tabs { flex-wrap: wrap; row-gap: 0.15rem; }
+.app-header.wrap-tabs .tabs { order: 3; flex-basis: 100%; }
 
 /* タイトルに戻る(M11 の手順1) */
 a.app-name { text-decoration: none; }

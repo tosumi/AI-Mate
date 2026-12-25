@@ -5,10 +5,18 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from mycompanion.channel.types import MessageAction, TurnInput
+from mycompanion.channel.types import MessageAction, SystemNoticeAction, TurnInput
 from mycompanion.config import EngineSettings
 from mycompanion.engine.engine import Engine
-from mycompanion.engine.planner import STRATEGY_TEXT, forget_stage, has_other_order, is_forget_request
+from mycompanion.engine.planner import (
+    MEMORY_GUIDE_LINE,
+    MEMORY_GUIDE_WEB,
+    STRATEGY_TEXT,
+    forget_stage,
+    has_other_order,
+    is_forget_request,
+    memory_guide,
+)
 from mycompanion.engine.stores import InMemoryStores
 from mycompanion.llm.mock import MockLLMClient
 from tests.test_engine_m3 import QUIET
@@ -145,3 +153,66 @@ async def test_crisis_comes_before_the_request_to_forget():
         uuid.uuid4(), TurnInput(channel="cli", persona_id="quiet", text="もう死にたい。全部忘れて"), NOW
     )
     assert turn.state["plan"]["strategy"] == "crisis_support"
+
+
+@pytest.mark.parametrize(("channel", "guide"), [("web", MEMORY_GUIDE_WEB), ("line", MEMORY_GUIDE_LINE)])
+async def test_the_third_request_comes_with_the_memory_guide(channel, guide):
+    """3回目からの本気の頼みには、ペルソナの返事の代わりに、削除のしかたを決まった文面のシステム通知で伝える。"""
+    llm, stores, user = MockLLMClient(), InMemoryStores(), uuid.uuid4()
+    stores.add_persona(QUIET)
+    engine = Engine(llm, stores, EngineSettings())
+    now, notices = NOW, []
+    for text in ("今の話は忘れて", "うん", "忘れてください", "明日は晴れるかな", "全部忘れて", "もう忘れて。"):
+        now += timedelta(minutes=1)
+        turn = await engine.handle_turn(user, TurnInput(channel=channel, persona_id="quiet", text=text), now)
+        notices.append([a.text if isinstance(a, SystemNoticeAction) else "persona" for a in turn.output.actions])
+    # 聞き返し(1回目)は数えず、「うん」を1回と数える。関係のない発話は数えない。3回目からは、案内だけ
+    assert notices == [["persona"], ["persona"], ["persona"], ["persona"], [guide], [guide]]
+    assert stores.turns[(user, "quiet")][4].system_notices == ["memory_guide"]
+    assert stores.turns[(user, "quiet")][4].response_mode == "notice"
+    assert "タブ" not in STRATEGY_TEXT["forget_request"]  # ペルソナに、消し方を案内させない
+
+
+def test_the_guide_is_not_shown_in_the_cli_or_for_other_talk():
+    asked = [("user", "忘れて"), ("assistant", "…"), ("user", "この会話を全部消して"), ("assistant", "…")]
+    assert memory_guide("cli", "忘れて", asked, "forget_request") is None
+    assert memory_guide("web", "明日は晴れるかな", asked, "converse") is None
+    assert memory_guide("line", "もう忘れて", asked[:2], "forget_request") is None  # 2回目
+    assert memory_guide("line", "もう忘れて", asked, "forget_request") == MEMORY_GUIDE_LINE
+    assert memory_guide("line", "もう忘れて", asked, "forget_check") is None  # 本気かを聞き返す場面
+
+
+def test_light_remarks_and_unconfirmed_ones_are_not_counted():
+    """「今のなし!」と、楽しい話の中で聞き返したまま答えのない「忘れて」は、数えない。"""
+    light = [("user", "今のなし!"), ("assistant", "はいはい"), ("user", "わすれて、ね?"), ("assistant", "ふふ")]
+    assert memory_guide("web", "今のなし!", light, "forget_request") is None  # 軽い言い方そのものにも出さない
+    assert memory_guide("web", "全部忘れて", light, "forget_request") is None  # 本気の頼みは、まだ1回目
+    unconfirmed = [("user", "今の話は忘れて"), ("assistant", "え、本気?"), ("user", "ううん、なんでもない"), ("assistant", "そっか")]
+    assert memory_guide("web", "全部忘れて", [*unconfirmed, *light], "forget_request") is None
+    # 聞き返しに「うん」と答えたら、1回と数える
+    confirmed = [("user", "今の話は忘れて"), ("assistant", "え、本気?"), ("user", "うん"), ("assistant", "…")]
+    sure = [("user", "この会話を全部消して"), ("assistant", "…")]
+    assert memory_guide("web", "全部忘れて", [*confirmed, *sure], "forget_request") == MEMORY_GUIDE_WEB
+
+
+async def test_the_guide_is_not_added_in_a_crisis():
+    stores, user = InMemoryStores(), uuid.uuid4()
+    stores.add_persona(QUIET)
+    engine, now = Engine(MockLLMClient(), stores, EngineSettings()), NOW
+    for text in ("忘れて", "この会話を全部消して", "もう死にたい。全部忘れて"):
+        now += timedelta(minutes=1)
+        turn = await engine.handle_turn(user, TurnInput(channel="web", persona_id="quiet", text=text), now)
+    kinds = [a.kind for a in turn.output.actions if isinstance(a, SystemNoticeAction)]
+    assert "crisis_resources" in kinds and "memory_guide" not in kinds
+
+
+async def test_light_remarks_in_a_happy_talk_never_bring_the_guide():
+    """楽しい話の中の「今のなし!」や聞き返しは、何度あっても軽く返すだけで、案内を添えない。"""
+    stores, user = InMemoryStores(), uuid.uuid4()
+    stores.add_persona(QUIET)
+    engine, now = Engine(MockLLMClient(), stores, EngineSettings()), NOW
+    talk = ("明日から旅行なんだ、嬉しい!", "今のなし!", "わすれて、ね?", "今のなし!", "あ、さっきのはナシで", "今のなし!")
+    for text in talk:
+        now += timedelta(minutes=1)
+        turn = await engine.handle_turn(user, TurnInput(channel="line", persona_id="quiet", text=text), now)
+        assert not any(isinstance(a, SystemNoticeAction) for a in turn.output.actions), text

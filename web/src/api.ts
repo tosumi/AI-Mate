@@ -42,6 +42,7 @@ export type LineLink = {
   linked: boolean;
   linked_at: string | null;
   push_enabled?: boolean; // 話しかけを LINE で受け取る(古いサーバーにはない)
+  auto_signin?: boolean; // LINE から自動でサインインする(LINE ログインを設定していなければ、ない)
   add_friend_url: string | null;
   notice: { version: string; items: string[] };
 };
@@ -153,6 +154,10 @@ export class Api {
 
   setLinePush(enabled: boolean): Promise<{ push_enabled: boolean }> {
     return this.request("PUT", "/v1/line/push", { enabled });
+  }
+
+  setLineAutoSignin(enabled: boolean, noticeVersion: string): Promise<{ auto_signin: boolean }> {
+    return this.request("PUT", "/v1/line/signin", { enabled, notice_version: noticeVersion });
   }
 
   unlinkLine(): Promise<{ unlinked: boolean }> {

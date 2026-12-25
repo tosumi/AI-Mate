@@ -1,6 +1,7 @@
 """LINE の公式アカウントに、リッチメニューを登録する(本体仕様書 §15.1 の M12 の手順4)。
 
-「相手を選ぶ」と「Web を開く」の2つのボタンを、全員のトークの下に出す。前にこのスクリプトで登録したものは、
+「相手を選ぶ」と「Web を開く」の2つのボタンを、トークの下に出す。同じ絵柄で、開いた状態(全員の既定)と、閉じた状態
+(最初の返事のあとに、`line/menu.py` が1人ずつ割り当てる)の2つを登録する。前にこのスクリプトで登録したものは、
 新しいものに替えたあとで消す(ほかのリッチメニューには触れない)。
 
     . .\\scripts\\load-env.ps1
@@ -20,20 +21,20 @@ import httpx
 
 from mycompanion.line import messages as msg
 from mycompanion.line.client import API, ChannelSecret, LineClient, LineTokenError, keyvault_secret
+from mycompanion.line.menu import CLOSED_NAME, OPEN_NAME
 
 IMAGE = Path(__file__).resolve().parent.parent / "assets" / "line" / "richmenu.png"
 WIDTH, HEIGHT = 1200, 405  # 画像と同じ大きさ
-NAME = "mycompanion-main"
 
 
-def menu(web_url: str) -> dict:
+def menu(web_url: str, name: str) -> dict:
     half = WIDTH // 2
     actions = (
         {"type": "postback", "label": "相手を選ぶ", "data": f"{msg.LIST}0", "displayText": "相手を選ぶ"},
-        {"type": "uri", "label": "Web を開く", "uri": web_url},
+        {"type": "uri", "label": "Web を開く", "uri": f"{web_url.rstrip('/')}/chat?from=line"},
     )
     return {
-        "size": {"width": WIDTH, "height": HEIGHT}, "selected": True, "name": NAME, "chatBarText": "メニュー",
+        "size": {"width": WIDTH, "height": HEIGHT}, "selected": name == OPEN_NAME, "name": name, "chatBarText": "メニュー",
         "areas": [
             {"bounds": {"x": index * half, "y": 0, "width": half, "height": HEIGHT}, "action": action}
             for index, action in enumerate(actions)
@@ -59,18 +60,20 @@ async def main() -> int:
         return 1
     finally:
         await client.close()
-    body = menu(args.web_url)
+    bodies = [menu(args.web_url, name) for name in (CLOSED_NAME, OPEN_NAME)]
     async with httpx.AsyncClient(timeout=30.0, headers=headers) as http:
-        (await http.post(f"{API}/v2/bot/richmenu/validate", json=body)).raise_for_status()
+        for body in bodies:
+            (await http.post(f"{API}/v2/bot/richmenu/validate", json=body)).raise_for_status()
         listed = (await http.get(f"{API}/v2/bot/richmenu/list")).raise_for_status().json()["richmenus"]
-        old = [item["richMenuId"] for item in listed if item["name"] == NAME]
+        old = [item["richMenuId"] for item in listed if item["name"] in (OPEN_NAME, CLOSED_NAME)]
         if not args.apply:
             print(f"内容は正しい形です。登録すると、前の {len(old)} 個と入れ替えます(登録するときは --apply)。")
             return 0
-        created = (await http.post(f"{API}/v2/bot/richmenu", json=body)).raise_for_status().json()["richMenuId"]
-        upload = f"https://api-data.line.me/v2/bot/richmenu/{created}/content"
         content = IMAGE.read_bytes()
-        (await http.post(upload, content=content, headers={"Content-Type": "image/png"})).raise_for_status()
+        for body in bodies:  # 最後が、全員の既定になるもの
+            created = (await http.post(f"{API}/v2/bot/richmenu", json=body)).raise_for_status().json()["richMenuId"]
+            upload = f"https://api-data.line.me/v2/bot/richmenu/{created}/content"
+            (await http.post(upload, content=content, headers={"Content-Type": "image/png"})).raise_for_status()
         (await http.post(f"{API}/v2/bot/user/all/richmenu/{created}")).raise_for_status()
         for menu_id in old:
             (await http.delete(f"{API}/v2/bot/richmenu/{menu_id}")).raise_for_status()

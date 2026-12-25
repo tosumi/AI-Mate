@@ -33,11 +33,12 @@ from mycompanion.account.service import AccountError, AccountOps
 from mycompanion.api.auth import OperatorTokenVerifier, TokenVerifier
 from mycompanion.api.designer import create_designer_router
 from mycompanion.api.ops import create_ops_router
-from mycompanion.api.users import AuthedUser, CurrentUser, current_user
+from mycompanion.api.users import AuthedUser, CurrentUser, EmailUser, current_user, email_user
 from mycompanion.channel.types import TurnInput, TurnOutput
 from mycompanion.engine.engine import Engine, EngineError
 from mycompanion.engine.memory_ops import MemoryOpError, MemoryOps
 from mycompanion.line.link import LineLinkOps, friend_url
+from mycompanion.line.signin import LOGIN_SECRET_NAME, LineSignin, is_line_token
 from mycompanion.line.webhook import LineWebhook
 from mycompanion.llm.client import Persona
 from mycompanion.ops.audit import OperatorAuditLog
@@ -67,6 +68,8 @@ _ERROR_STATUS = {
     "memory_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
     "not_available": status.HTTP_503_SERVICE_UNAVAILABLE,
     "already_linked": status.HTTP_409_CONFLICT,
+    "signin_failed": status.HTTP_403_FORBIDDEN,
+    "email_signin_required": status.HTTP_403_FORBIDDEN,
 }
 
 
@@ -92,6 +95,7 @@ class AppDeps:
     push: PushService | None = None  # Web Push の購読(§15.1 の M8。設定していなければ None)
     line_link: LineLinkOps | None = None  # LINE との連携(§13.4.3)
     line_webhook: LineWebhook | None = None  # LINE からの受け付け(チャネルを設定していなければ None)
+    line_signin: LineSignin | None = None  # LINE から Web を開いたときのサインイン(§13.4.8。設定していなければ None)
     require_consent: bool = False  # 必須の同意がそろうまで、会話を受け付けない(本番・開発の API では True)
     personas: PersonaCatalog | None = None
     settings: cfg.EngineSettings = field(default_factory=cfg.EngineSettings)
@@ -238,6 +242,24 @@ class LinePushRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class LineSigninRequest(BaseModel):
+    """LINE の認可の画面から受け取ったコードと、Web が作った検証用の値。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=500)
+    code_verifier: str = Field(pattern=r"^[A-Za-z0-9._~-]{43,128}$")
+    nonce: str = Field(min_length=16, max_length=128)
+    redirect_uri: str = Field(min_length=1, max_length=300)
+
+
+class LineAutoSigninRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    notice_version: str = Field(min_length=1, max_length=20)  # 画面に表示した説明の版
 
 
 class LineLinkCodeRequest(BaseModel):
@@ -593,17 +615,17 @@ def create_app(deps: AppDeps) -> FastAPI:
         return await account().status(user.user_id)
 
     @app.post("/v1/account/consents")
-    async def grant_consents(body: ConsentRequest, user: AuthedUser) -> dict[str, Any]:
+    async def grant_consents(body: ConsentRequest, user: EmailUser) -> dict[str, Any]:
         """同意を記録する(種類と版つき)。"""
         return await account().grant(user.user_id, body.types, body.channel)
 
     @app.delete("/v1/account/consents/{kind}")
-    async def revoke_consent(kind: str, user: AuthedUser) -> dict[str, Any]:
+    async def revoke_consent(kind: str, user: EmailUser) -> dict[str, Any]:
         """同意を撤回する。必須の同意を撤回すると、会話はできなくなる。"""
         return await account().revoke(user.user_id, kind)
 
     @app.post("/v1/account/age")
-    async def declare_age(body: AgeRequest, user: AuthedUser) -> dict[str, Any]:
+    async def declare_age(body: AgeRequest, user: EmailUser) -> dict[str, Any]:
         """年齢の質問への答えを記録する。「いいえ」「答えない」は、18歳未満の扱い(安全側)。"""
         return await account().declare_age(user.user_id, body.adult)
 
@@ -625,12 +647,12 @@ def create_app(deps: AppDeps) -> FastAPI:
         )
 
     @app.get("/v1/account/export")
-    async def export_account(user: AuthedUser) -> dict[str, Any]:
+    async def export_account(user: EmailUser) -> dict[str, Any]:
         """自分のデータの書き出し(設定、同意、関係値、記憶、会話、感情の推定)。"""
         return await account().export(user.user_id)
 
     @app.delete("/v1/account")
-    async def delete_account(user: AuthedUser, confirm: str = "") -> dict[str, Any]:
+    async def delete_account(user: EmailUser, confirm: str = "") -> dict[str, Any]:
         """アカウントの全データを削除する。取り消せない。`confirm=delete` が必要。"""
         if confirm != "delete":
             raise AccountError("invalid_value", "削除するには、confirm=delete を指定してください。")
@@ -682,7 +704,38 @@ def create_app(deps: AppDeps) -> FastAPI:
     @app.get("/v1/line/link")
     async def line_link_status(user: AuthedUser) -> dict[str, Any]:
         """LINE との連携の状況と、連携の前に表示する説明(§13.4.3)。LINE の識別子は返さない。"""
-        return await line_link().status(user.user_id)
+        state = await line_link().status(user.user_id)
+        if deps.line_signin is not None:
+            state["auto_signin"] = state["linked"] and await deps.line_signin.auto_signin(user.user_id)
+        return state
+
+    @app.get("/v1/line/signin")
+    async def line_signin_config() -> dict[str, Any]:
+        """LINE ログインのチャネル ID(秘密ではない)。使えなければ null。サインインの前に読む。"""
+        return {"channel_id": deps.line_signin.channel_id if deps.line_signin else None}
+
+    @app.post("/v1/line/signin")
+    async def line_signin(body: LineSigninRequest) -> dict[str, Any]:
+        """LINE ログインの結果から、セッションを発行する(§13.4.8)。連携済みの人だけ。"""
+        if deps.line_signin is None:
+            raise AccountError("not_available", "LINE でのサインインは、いまは使えません。")
+        return await deps.line_signin.signin(body.code, body.code_verifier, body.nonce, body.redirect_uri)
+
+    @app.delete("/v1/line/signin")
+    async def line_signout(request: Request, user: AuthedUser) -> dict[str, bool]:
+        """LINE で入ったセッションを消す(サインアウト)。"""
+        token = request.headers.get("authorization", "").partition(" ")[2].strip()
+        if user.via == "line" and deps.line_signin is not None and is_line_token(token):
+            await deps.line_signin.signout(token)
+        return {"signed_out": True}
+
+    @app.put("/v1/line/signin")
+    async def line_auto_signin(body: LineAutoSigninRequest, user: AuthedUser) -> dict[str, bool]:
+        """「LINE から自動でサインインする」を変える。オフにすると、LINE で入ったセッションも消える。"""
+        if deps.line_signin is None:
+            raise AccountError("not_available", "LINE でのサインインは、いまは使えません。")
+        await deps.line_signin.set_auto_signin(user.user_id, body.enabled, body.notice_version)
+        return {"auto_signin": body.enabled}
 
     @app.post("/v1/line/link/code")
     async def line_link_code(body: LineLinkCodeRequest, user: AuthedUser) -> dict[str, Any]:
@@ -726,6 +779,8 @@ def create_app(deps: AppDeps) -> FastAPI:
         body: UpdateSettingsRequest, user: Annotated[CurrentUser, Depends(current_user)]
     ) -> dict[str, Any]:
         """ユーザー設定を変更する。年齢フラグは、本番環境ではこの経路で変更できない。"""
+        if body.is_under_18 is not None:
+            await email_user(user)  # 年齢の扱いを変える(LINE で入ったときは、できない)
         changes = body.model_dump(exclude_none=True)
         return await engine().update_user_settings(
             user.user_id, changes, allow_age_flag=deps.env_name != "prod"
@@ -759,13 +814,14 @@ def create_app_from_env() -> FastAPI:
     from mycompanion.api.auth import EntraOperatorTokenVerifier, EntraTokenVerifier
     from mycompanion.db.cosmos import open_cosmos
     from mycompanion.db.line_inbox import PgLineInbox
-    from mycompanion.db.line_store import PgLineLinkStore
+    from mycompanion.db.line_store import PgLineLinkStore, PgLineSessionStore
     from mycompanion.db.memory_store import PgMemoryStore
     from mycompanion.db.ops_store import PgOperatorAuditLog, PgOperatorStore, PgPersonaStore
     from mycompanion.db.postgres import Database
     from mycompanion.db.push_store import PgPushStore
     from mycompanion.db.stores import PgCosmosStores
     from mycompanion.db.topic_store import PgTopicStore
+    from mycompanion.line.client import ChannelSecret, keyvault_secret
     from mycompanion.line.runtime import open_line
     from mycompanion.llm.azure_openai import AzureOpenAILLMClient
     from mycompanion.memory.service import MemoryManager
@@ -837,7 +893,16 @@ def create_app_from_env() -> FastAPI:
             deps.line_webhook, stop_line = await open_line(
                 channel_id, vault_uri, database, deps.engine, stores, deps.account, settings, deps.web_origins
             )
+            deps.line_link.menu = deps.line_webhook.link.menu  # Web から解除したときも、LINE のメニューを戻す
             deps.on_shutdown.append(stop_line)  # 受け取りを止めてから、下の接続を閉じる
+        # LINE から Web を開いたときのサインイン(LINE ログインのチャネルを設定しているときだけ。§13.4.8)
+        login_channel = (os.environ.get("LINE_LOGIN_CHANNEL_ID") or "").strip()
+        if login_channel and vault_uri:
+            deps.line_signin = LineSignin(
+                login_channel, ChannelSecret(keyvault_secret(vault_uri, LOGIN_SECRET_NAME)),
+                PgLineSessionStore(database), settings, deps.web_origins,
+            )  # fmt: skip
+            deps.on_shutdown.append(deps.line_signin.close)
         telemetry.record_startup(time.perf_counter() - started)
         # 終了時: 応答を待たせずに始めた処理(短期記憶の書き込み)が終わるのを待ってから、接続を閉じる
         deps.on_shutdown.extend([deps.engine.drain, llm.close, cosmos_client.close, database.close])

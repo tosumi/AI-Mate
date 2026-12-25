@@ -85,6 +85,14 @@ class LineClient:
             self._token = ""  # 次の回に作り直す
         return response
 
+    async def call(self, method: str, path: str) -> httpx.Response:
+        """本文のない呼び出し(リッチメニューの割り当てなど)。"""
+        token = await self.access_token()
+        response = await self._http.request(method, f"{API}{path}", headers={"Authorization": f"Bearer {token}"})
+        if response.status_code == 401:
+            self._token = ""  # 次の回に作り直す
+        return response
+
     async def reply(self, reply_token: str, messages: list[dict[str, Any]]) -> SendResult:
         try:
             response = await self._post("/v2/bot/message/reply", {"replyToken": reply_token, "messages": messages})

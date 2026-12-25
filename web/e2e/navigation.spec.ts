@@ -181,3 +181,28 @@ test("読み込みが終わるまで、各ページに「読み込んでいま�
   await expect(chat.getByText("覚えてるよ")).toBeVisible();
   await expect(chat.getByText("読み込んでいます…")).toHaveCount(0);
 });
+
+test("幅が足りないときは「タイトルに戻る」を消し、「アカウント」のタブを隠さない", async ({ page }) => {
+  // 2026-12-23 のユーザーの指示(Android のブラウザで「アカウント」が隠れていた)。タイトルへは、左上のロゴからも戻れる
+  await mockApi(page, () => ({ events: normalReply("やあ") }), { consented: true });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "メールでサインイン" }).click();
+  const nav = page.getByRole("navigation", { name: "画面" });
+  await expect(nav.getByRole("button", { name: "アカウント" })).toBeVisible();
+  // タブがはみ出していない(横に隠れていない)
+  const overflow = () => nav.evaluate((el) => el.scrollWidth - el.clientWidth);
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  // 上部のメニュー全体もはみ出さない(「サインアウト」も見える)
+  const headerOverflow = () => page.locator("header.app-header").evaluate((el) => el.scrollWidth - el.clientWidth);
+  await expect.poll(headerOverflow).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: "サインアウト" })).toBeInViewport();
+  await expect(page.getByRole("link", { name: "タイトルに戻る", exact: true })).toBeHidden();
+  await expect(page.getByRole("link", { name: "FureAI ペルソナ" })).toHaveAttribute("href", "/");
+
+  // 広い画面では、両方を出す
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await expect(page.getByRole("link", { name: "タイトルに戻る", exact: true })).toBeVisible();
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await expect.poll(headerOverflow).toBeLessThanOrEqual(1);
+});

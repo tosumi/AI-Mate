@@ -38,6 +38,7 @@ USER_MARKER = "-- ユーザー単位で分離するテーブル"
 # 0003 以降で追加した、ユーザー単位で分離するテーブル(個別の文で方針を付けている)
 LATER_USER_TABLES = {
     "user_throttle", "rate_limits", "proactive_quota", "push_subscriptions",  # 0018・0020
+    "line_sessions",  # 0027: LINE で入ったセッション(値のハッシュだけ。アプリのロールには権限を与えず、関数だけが使う)
     "line_state",  # 0025: LINE で選んでいる相手(ユーザーごとに1つ。会話の内容は持たない)
 }  # fmt: skip
 # 0009 以降で追加した、(user_id, character_id) で分離するテーブル

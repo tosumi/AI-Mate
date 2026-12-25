@@ -80,6 +80,7 @@ class SystemNoticeAction(BaseModel):
         "throttle_start",
         "throttle_end",
         "crisis_resources",  # 危機対応の、相談窓口の案内(§13.1)
+        "memory_guide",  # 「忘れて」への、記憶の削除のしかたの案内(§8.2)
     ]
     text: str
 
